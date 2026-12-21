@@ -2069,3 +2069,396 @@ details.more > summary {
   /* Accent colour so it is noticed */
   color: var(--accent);
 }
+
+/* ---------------------------------------------------------------------------
+   Version 3.1: redesigned popup of a residential building (easier to read)
+   --------------------------------------------------------------------------- */
+/* Wider, roomier popup with a slightly larger base font */
+.home-popup .leaflet-popup-content {
+  /* Space inside the popup */
+  margin: 14px 16px 12px;
+  /* Readable base size */
+  font-size: 14px;
+  /* Comfortable line height */
+  line-height: 1.35;
+}
+/* Whole popup body */
+.pp {
+  /* Main text colour of the theme */
+  color: var(--ink);
+}
+/* Header: address on the left, housing badge on the right */
+.pp-head {
+  /* Side by side */
+  display: flex;
+  /* Badge pushed right */
+  justify-content: space-between;
+  /* Top-aligned */
+  align-items: flex-start;
+  /* Gap between them */
+  gap: 10px;
+  /* Room for the close button */
+  padding-right: 14px;
+}
+/* Block name or address */
+.pp-addr {
+  /* Large and bold */
+  font-size: 18px;
+  /* Bold */
+  font-weight: 700;
+}
+/* Secondary lines under the address */
+.pp-sub {
+  /* Secondary colour */
+  color: var(--muted);
+  /* Slightly smaller */
+  font-size: 13px;
+  /* Small space below */
+  margin-top: 2px;
+}
+/* Housing badge */
+.pp-tag {
+  /* Small pill */
+  font-size: 12px;
+  /* Bold */
+  font-weight: 700;
+  /* Space inside */
+  padding: 3px 9px;
+  /* Rounded */
+  border-radius: 999px;
+  /* White text */
+  color: #fff;
+  /* No wrapping */
+  white-space: nowrap;
+}
+/* HDB badge: project blue */
+.pp-tag-hdb {
+  /* Blue */
+  background: #375fa7;
+}
+/* Private badge: project amber, with dark text for contrast */
+.pp-tag-prv {
+  /* Amber */
+  background: #e49b0f;
+  /* Dark text */
+  color: #1f1a10;
+}
+/* Score block: big number beside a bar */
+.pp-score {
+  /* Side by side */
+  display: flex;
+  /* Centred vertically */
+  align-items: center;
+  /* Gap */
+  gap: 12px;
+  /* Space around */
+  margin: 12px 0 10px;
+  /* Space inside */
+  padding: 10px 12px;
+  /* Light box */
+  background: var(--hover);
+  /* Rounded */
+  border-radius: 10px;
+}
+/* Big score number */
+.pp-score-num strong {
+  /* Very large */
+  font-size: 34px;
+  /* Tight */
+  line-height: 1;
+}
+/* "/ 100" after the number */
+.pp-score-num span {
+  /* Secondary colour */
+  color: var(--muted);
+  /* Small */
+  font-size: 13px;
+  /* Gap */
+  margin-left: 3px;
+}
+/* Right part of the score block */
+.pp-score-body {
+  /* Takes the remaining width */
+  flex: 1;
+}
+/* "Walking-access score" label */
+.pp-score-label {
+  /* Bold */
+  font-weight: 700;
+  /* Size */
+  font-size: 14px;
+}
+/* Score bar track */
+.pp-score-bar, .pp-bar {
+  /* Thin track */
+  height: 7px;
+  /* Track colour */
+  background: var(--line);
+  /* Rounded */
+  border-radius: 4px;
+  /* Hide the fill's overflow */
+  overflow: hidden;
+  /* Space around */
+  margin: 5px 0 4px;
+}
+/* Fill of a bar */
+.pp-score-bar i, .pp-bar i {
+  /* Block so the width applies */
+  display: block;
+  /* Full height */
+  height: 100%;
+  /* Rounded like the track */
+  border-radius: 4px;
+}
+/* Settings behind the score */
+.pp-ctx {
+  /* Secondary colour */
+  color: var(--muted);
+  /* Small */
+  font-size: 12px;
+}
+/* Scenario change, as an amber note */
+.pp-scenario {
+  /* Small text */
+  font-size: 13px;
+  /* Amber edge */
+  border-left: 3px solid #c4581c;
+  /* Space inside */
+  padding: 4px 8px;
+  /* Space below */
+  margin: 0 0 10px;
+}
+/* Column headings and domain rows share one grid */
+.pp-cols, .pp-row {
+  /* Grid of four columns: symbol, name with bar, count, nearest walk */
+  display: grid;
+  /* Column widths */
+  grid-template-columns: 22px 1fr 58px 92px;
+  /* Gap between columns */
+  column-gap: 8px;
+  /* Centred vertically */
+  align-items: center;
+}
+/* Column headings */
+.pp-cols {
+  /* Small grey capitals */
+  font-size: 11px;
+  /* Secondary colour */
+  color: var(--muted);
+  /* Spaced capitals */
+  text-transform: uppercase;
+  /* Letter spacing */
+  letter-spacing: 0.04em;
+  /* Line under the headings */
+  border-bottom: 1px solid var(--line);
+  /* Space below */
+  padding-bottom: 4px;
+}
+/* Numbers of the headings align right */
+.pp-cols span:nth-child(3), .pp-cols span:nth-child(4) {
+  /* Right-aligned */
+  text-align: right;
+}
+/* One domain row */
+.pp-row {
+  /* Space above and below */
+  padding: 6px 0 4px;
+  /* Line under each row */
+  border-bottom: 1px solid var(--line);
+}
+/* Coloured letter of the domain */
+.pp-key {
+  /* Square */
+  width: 20px;
+  /* Square */
+  height: 20px;
+  /* Rounded */
+  border-radius: 5px;
+  /* White letter */
+  color: #fff;
+  /* Bold */
+  font-weight: 700;
+  /* Small */
+  font-size: 12px;
+  /* Centred letter */
+  display: grid;
+  /* Centred letter */
+  place-items: center;
+}
+/* Domain name above its bar */
+.pp-name {
+  /* Block, so the bar sits under the name */
+  display: block;
+  /* Medium weight */
+  font-weight: 600;
+}
+/* Bars in the rows are thinner, on their own line under the name */
+.pp-bar {
+  /* Own line, full width of the name column */
+  display: block;
+  /* Thinner */
+  height: 5px;
+  /* Tighter */
+  margin: 4px 0 0;
+}
+/* Count within the walking time */
+.pp-count {
+  /* Right-aligned */
+  text-align: right;
+  /* Large and bold */
+  font-size: 17px;
+  /* Bold */
+  font-weight: 700;
+  /* Equal-width digits */
+  font-variant-numeric: tabular-nums;
+}
+/* Nearest walk */
+.pp-near {
+  /* Right-aligned */
+  text-align: right;
+  /* Equal-width digits */
+  font-variant-numeric: tabular-nums;
+  /* Size */
+  font-size: 13px;
+}
+/* A domain with nothing within reach: count in the alert colour */
+.pp-none .pp-count {
+  /* Red that reads on light and dark */
+  color: #d0453c;
+  /* Smaller word */
+  font-size: 13px;
+}
+/* Section heading */
+.pp-section {
+  /* Small grey capitals */
+  font-size: 11px;
+  /* Secondary colour */
+  color: var(--muted);
+  /* Spaced capitals */
+  text-transform: uppercase;
+  /* Letter spacing */
+  letter-spacing: 0.04em;
+  /* Space above */
+  margin: 12px 0 6px;
+}
+/* Row of chips */
+.pp-chips {
+  /* Wrap onto new lines */
+  display: flex;
+  /* Wrap */
+  flex-wrap: wrap;
+  /* Gap */
+  gap: 6px;
+}
+/* One chip */
+.pp-chip {
+  /* Small */
+  font-size: 12px;
+  /* Space inside */
+  padding: 3px 8px;
+  /* Rounded */
+  border-radius: 999px;
+  /* Thin outline */
+  border: 1px solid var(--line);
+}
+/* A part that is met */
+.pp-ok {
+  /* Green text */
+  color: #1f8a4c;
+}
+/* A part that is not met */
+.pp-no {
+  /* Red text */
+  color: #d0453c;
+}
+/* Overall result: met */
+.pp-ok-strong {
+  /* Green fill */
+  background: #1f8a4c;
+  /* White text */
+  color: #fff;
+  /* No outline */
+  border-color: #1f8a4c;
+  /* Bold */
+  font-weight: 700;
+}
+/* Overall result: not met */
+.pp-no-strong {
+  /* Red fill */
+  background: #d0453c;
+  /* White text */
+  color: #fff;
+  /* No outline */
+  border-color: #d0453c;
+  /* Bold */
+  font-weight: 700;
+}
+/* PTAL line: number beside its explanation */
+.pp-ptal {
+  /* Side by side */
+  display: flex;
+  /* Centred */
+  align-items: center;
+  /* Gap */
+  gap: 10px;
+  /* Space above */
+  margin-top: 8px;
+  /* Size */
+  font-size: 13px;
+}
+/* PTAL number */
+.pp-ptal-num {
+  /* Large */
+  font-size: 22px;
+  /* Bold */
+  font-weight: 700;
+  /* Fixed width so the text lines up */
+  min-width: 44px;
+}
+/* Muted text inside the popup */
+.pp-muted {
+  /* Secondary colour */
+  color: var(--muted);
+  /* Small */
+  font-size: 12px;
+}
+/* Note at the bottom */
+.pp-note {
+  /* Secondary colour */
+  color: var(--muted);
+  /* Small */
+  font-size: 11.5px;
+  /* Space above */
+  margin-top: 10px;
+}
+/* Dark theme: brighter alert colours */
+:root[data-theme="dark"] .pp-none .pp-count, :root[data-theme="dark"] .pp-no {
+  /* Lighter red */
+  color: #ff8a80;
+}
+/* Dark theme: brighter green */
+:root[data-theme="dark"] .pp-ok {
+  /* Lighter green */
+  color: #6fd39a;
+}
+/* Dark theme chosen by the device */
+@media (prefers-color-scheme: dark) {
+  /* Lighter red */
+  :root:not([data-theme="light"]) .pp-none .pp-count, :root:not([data-theme="light"]) .pp-no {
+    /* Lighter red */
+    color: #ff8a80;
+  }
+  /* Lighter green */
+  :root:not([data-theme="light"]) .pp-ok {
+    /* Lighter green */
+    color: #6fd39a;
+  }
+}
+/* Narrow phones: smaller columns */
+@media (max-width: 420px) {
+  /* Narrower count and nearest columns */
+  .pp-cols, .pp-row {
+    /* Column widths */
+    grid-template-columns: 20px 1fr 44px 76px;
+  }
+}

@@ -432,12 +432,22 @@ const amenityLayer = L.layerGroup().addTo(map);
  * @returns {string} HTML with the score and a table of counts and nearest times.
  */
 function popupHtml(i) {
-  // One table row per domain
+  // Settings shown under the score, e.g. "10-min walk · age 80+ · your weights"
+  const ctx = [`${state.t}-min walk`, ageBand() ? `walking at age ${ageBand().label}` : "adult walking speed", usePtal() ? "transport by PTAL" : null].filter(Boolean).join(" · ");
+  // Score under the current settings
+  const sc = scores[i];
+  // One row per domain
   const rows = DOMAINS.map((d) => {
     // Count within 5 minutes (no-gym value for parks when gyms are off)
     const n5 = HOMES[(d.key === "park" && !state.gyms ? "n_park_5_ng" : `n_${d.key}_5`) + ageSuffix()][i];
     // Count within 10 minutes
     const n10 = HOMES[(d.key === "park" && !state.gyms ? "n_park_10_ng" : `n_${d.key}_10`) + ageSuffix()][i];
+    // Count for the walking time in use
+    const n = state.t === 5 ? n5 : n10;
+    // Cap of this domain (the count that earns full marks)
+    const cap = d.key === "park" && !state.gyms ? PARK_CAP_NO_GYMS : CAPS[d.key];
+    // Share of the cap reached, for the bar
+    const fill = Math.min(n, cap) / cap;
     // Walking time to the nearest amenity; null when farther than 30 minutes
     const near0 = HOMES[`nearest_${d.key}_min`][i];
     // The same walk at the chosen age group's speed takes longer
@@ -446,32 +456,80 @@ function popupHtml(i) {
     const info = scenarioInfo.get(i);
     // A home newly served by a scenario site has a new amenity within 10 minutes; its exact walking time is not known
     const newSite = info && info.newly && PLANNING[state.scenario].domain === d.key;
-    // Text of the nearest-time cell
-    const nearText = newSite ? "&le;10 (new site)" : near === null ? "&gt;30" : near.toFixed(1);
-    // Build the row
-    return `<tr><td>${d.label}</td><td>${n5}</td><td>${n10}</td><td>${nearText}</td></tr>`;
+    // Text of the nearest walk
+    const nearText = newSite ? "≤ 10 min (new site)" : near === null ? "over 30 min" : `${near.toFixed(1)} min`;
+    // Colour of the domain
+    const c = DOMAIN_COLOURS[d.label];
+    // The row: symbol, name, bar, count and nearest walk
+    return `<div class="pp-row${n === 0 ? " pp-none" : ""}">`
+      // Coloured letter, as on the map symbols
+      + `<span class="pp-key" style="background:${c}">${DOMAIN_LETTERS[d.label]}</span>`
+      // Name and the bar toward full marks
+      + `<span class="pp-name">${d.label}<span class="pp-bar"><i style="width:${(100 * fill).toFixed(0)}%;background:${c}"></i></span></span>`
+      // Count within the walking time in use
+      + `<span class="pp-count">${n === 0 ? "none" : n}</span>`
+      // Nearest walk
+      + `<span class="pp-near">${nearText}</span></div>`;
   // Join the rows into one string
   }).join("");
-  // Assemble the popup, starting with the address and postal code
-  return `<strong>${HOMES.address[i]}</strong>, Singapore ${HOMES.postal[i]}<br>`
-    // Housing group, type and units
-    + `${HOMES.housing_group[i]} (${HOMES.subtype[i]}) · ${HOMES.du[i]} units<br>`
-    // Subzone and planning area
-    + `${titleCase(HOMES.subzone[i])}, ${titleCase(HOMES.pln_area[i])}<br>`
-    // Score under the current settings, with its meaning
-    + `Walking-access score: <strong>${scores[i].toFixed(1)} / 100</strong> (${state.t} min, your weights${ageBand() ? `, walking at age ${ageBand().label}` : ""})<br><small>Higher scores mean better access to daily needs. See "How is the score calculated?" in the panel.</small><br>`
-    // SDG 11.2.1 status of this home, when the file is loaded
-    + sdgLine(i)
-    // PTAL access index of this home, when the file is loaded
-    + ptalLine(i)
+  // Assemble the popup: header, score, scenario, domains, transport and a note
+  return `<div class="pp">`
+    // Address and housing type
+    + `<div class="pp-head"><div><div class="pp-addr">${esc(HOMES.address[i])}</div><div class="pp-sub">Singapore ${HOMES.postal[i]} · ${titleCase(HOMES.subzone[i])}, ${titleCase(HOMES.pln_area[i])}</div></div>`
+    // Housing badge
+    + `<span class="pp-tag pp-tag-${HOMES.housing_group[i] === "HDB" ? "hdb" : "prv"}">${HOMES.housing_group[i]}</span></div>`
+    // Type and units
+    + `<div class="pp-sub">${HOMES.subtype[i]} · ${Number(HOMES.du[i]).toLocaleString("en-SG")} ${Number(HOMES.du[i]) === 1 ? "unit" : "units"}</div>`
+    // Score, its bar and the settings it uses
+    + `<div class="pp-score"><div class="pp-score-num"><strong>${sc.toFixed(0)}</strong><span>/ 100</span></div>`
+    // Bar coloured like the map
+    + `<div class="pp-score-body"><div class="pp-score-label">Walking-access score</div><div class="pp-score-bar"><i style="width:${Math.max(2, sc).toFixed(0)}%;background:${colourOf(sc)}"></i></div><div class="pp-ctx">${ctx}</div></div></div>`
     // Change under the planning scenario, if this home is affected
-    + scenarioLine(i, "popup")
-    // Table of counts and nearest times
-    + `<table class="popup-table"><thead><tr><th>Domain</th><th>5 min</th><th>10 min</th><th>Nearest (min)</th></tr></thead><tbody>${rows}</tbody></table>`
-    // How the times are measured
-    + `<small>Counts and times follow walking routes on the pedestrian network, not straight lines.</small>`
-    // What the scenario changes, for an affected home
-    + (scenarioInfo.has(i) ? `<br><small>The scenario changes the 10-minute counts only; 5-minute counts and nearest times refer to existing amenities.</small>` : "");
+    + (scenarioInfo.has(i) ? `<div class="pp-scenario">${scenarioLine(i, "popup").replace(/<br>$/, "")}</div>` : "")
+    // Domain list with its column headings
+    + `<div class="pp-cols"><span></span><span>Daily need</span><span>Within ${state.t} min</span><span>Nearest walk</span></div>${rows}`
+    // Public transport by SDG 11.2.1 and PTAL
+    + transportBlock(i)
+    // How the figures are measured
+    + `<div class="pp-note">Bars fill toward the count that earns full marks. Counts and times follow walking routes on the pedestrian network, not straight lines.${scenarioInfo.has(i) ? " The scenario changes the 10-minute counts only." : ""}</div></div>`;
+}
+
+/**
+ * Public-transport section of a home's popup: SDG 11.2.1 and the PTAL access index.
+ * @param {number} i - index of the home.
+ * @returns {string} HTML, empty when neither file is loaded.
+ */
+function transportBlock(i) {
+  // Nothing to show without either file
+  if (!HAS_SDG && !HAS_PTAL) return "";
+  // Pieces of the section
+  let html = `<div class="pp-section">Public transport</div><div class="pp-chips">`;
+  // SDG 11.2.1 parts, when the file is loaded
+  if (HAS_SDG) {
+    // Each part as a tick or a cross
+    const chip = (ok, label) => `<span class="pp-chip ${ok ? "pp-ok" : "pp-no"}">${ok ? "✓" : "✗"} ${label}</span>`;
+    // Whether the home meets the indicator
+    const meets = SDG.net_bus[i] === "1" || SDG.net_rail[i] === "1";
+    // Overall result and its two parts
+    html += `<span class="pp-chip ${meets ? "pp-ok-strong" : "pp-no-strong"}">SDG 11.2.1: ${meets ? "convenient access" : "no convenient access"}</span>`
+      // Bus part
+      + chip(SDG.net_bus[i] === "1", "bus stop ≤ 500 m") + chip(SDG.net_rail[i] === "1", "MRT/LRT ≤ 1 km");
+  }
+  // Close the chip row
+  html += `</div>`;
+  // PTAL access index, when the file is loaded
+  if (HAS_PTAL) {
+    // Access index at the current walking speed
+    const ai = PTAL[state.age ? `ai_${state.age}` : "ai"][i];
+    // Plain-word level from London's published bands (reference only)
+    const word = ai === 0 ? "no service" : ai <= 5 ? "very poor" : ai <= 10 ? "poor" : ai <= 15 ? "moderate" : ai <= 20 ? "good" : ai <= 25 ? "very good" : "excellent";
+    // The line: value, level, and its bus and rail parts at the standard speed
+    html += `<div class="pp-ptal"><span class="pp-ptal-num">${ai.toFixed(1)}</span><span><strong>PTAL access index</strong> (LTA method, AM peak${state.age ? `, age ${ageBand().label}` : ""}): ${word}`
+      // Parts and band, at the standard speed only
+      + (state.age ? "" : `<br><span class="pp-muted">Bus ${PTAL.ai_bus[i].toFixed(1)} + rail ${PTAL.ai_rail[i].toFixed(1)} · London band ${PTAL.band[i]} (reference)</span>`) + `</span></div>`;
+  }
+  // Return the section
+  return html;
 }
 
 /**
@@ -720,7 +778,7 @@ function selectHome(i) {
   // Phones: close the sheet so the map and popup are visible, and offer the details on the handle
   sheetAfterSelect();
   // Open the home's details
-  markers[i].bindPopup(popupHtml(i), { maxWidth: popupWidth(340) }).openPopup();
+  markers[i].bindPopup(popupHtml(i), { maxWidth: popupWidth(380), minWidth: Math.min(330, popupWidth(380)), className: "home-popup" }).openPopup();
 }
 
 /**
