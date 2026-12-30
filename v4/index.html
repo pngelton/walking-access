@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Walking access planner (v4 prototype)</title>
+<meta name="claude:search" content="An interactive planning tool that maps walking access to five daily needs for every HDB and private apartment building in Singapore. Users pick who is walking, how fast and for how long, which needs and amenity types count and how they are scored, and the map, totals and planning-area table update at once. A what-if calculator in the style of an accessibility dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0f10);--ink:light-dark(#0d0f10,#f2f4f3);--mut:light-dark(#5b6166,#a3aab0);--line:light-dark(#e3e6e8,#2a2f33);--mint:#b8f5d0;--acc:light-dark(#0d0f10,#b8f5d0);--panel:light-dark(#f6f7f8,#15181a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+button,select,input{font:inherit;color:inherit}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+header h1{font-size:28px}
+header p{margin:0;color:var(--mut);font-size:14px}
+.tag{background:var(--mint);color:#0d0f10;border-radius:4px;padding:2px 8px;font-size:13px;font-weight:600}
+</style>
+<header>
+  <h1>Walking access planner</h1>
+  <span class="tag">v4 prototype</span>
+  <p>Choose who walks, how far and what counts. The map and totals update at once. Built on the v3 data, so walks are limited to 800 m for now.</p>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);min-height:calc(100vh - 70px)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#ctl{background:var(--panel);border-right:1px solid var(--line);padding:12px 16px 24px;overflow-y:auto;max-height:calc(100vh - 70px)}
+@media(max-width:900px){#ctl{max-height:none;border-right:0;border-bottom:1px solid var(--line)}}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0}
+legend{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:15px;padding:0 0 6px}
+label{display:block;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0}
+.row output{font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:#2bb673;height:28px}
+select,input[type=number]{width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:6px 8px;font-size:16px}
+input[type=number]{width:72px}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.presets button{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;font-size:14px;text-align:left;padding:6px 10px}
+.presets button[aria-pressed=true]{background:var(--mint);color:#0d0f10;border-color:#2bb673;font-weight:600}
+.presets button:disabled{opacity:.5;cursor:not-allowed}
+.need{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--bg)}
+.need .top{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.need .types{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:13px;color:var(--mut)}
+.need .types label{display:inline-flex;gap:4px;align-items:center;font-size:13px}
+.hint{font-size:12.5px;color:var(--mut);margin:4px 0 0}
+.warn{background:#ffe7a8;color:#3a2a00;border-radius:6px;padding:6px 8px;font-size:13px;margin-top:6px}
+:focus-visible{outline:2px solid #2bb673;outline-offset:2px}
+</style>
+<main>
+<aside id="ctl" aria-label="Settings">
+  <fieldset>
+    <legend>Start from a preset</legend>
+    <div class="presets" id="presets"></div>
+    <p class="hint" id="presetNote"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Who walks, and how far</legend>
+    <label for="who">Residents counted</label>
+    <select id="who">
+      <option value="all">All residents</option>
+      <option value="u60">Under 60</option>
+      <option value="65p">Aged 65 and over</option>
+      <option value="6569">Aged 65 to 69</option>
+      <option value="7079">Aged 70 to 79</option>
+      <option value="80p">Aged 80 and over</option>
+    </select>
+    <div class="row"><label for="own"><input type="checkbox" id="own"> Each age group walks at its own speed</label></div>
+    <div id="speedBox">
+      <div class="row"><label for="speed">Walking speed</label><output id="speedOut"></output></div>
+      <input type="range" id="speed" min="0.5" max="1.6" step="any" value="1.3333">
+    </div>
+    <div id="ownBox" hidden>
+      <p class="hint">Speeds by age (metres per second). Younger residents use the walking speed above.</p>
+      <div class="row"><label for="s6569">65 to 69</label><input type="number" id="s6569" min="0.3" max="1.8" step="0.005" value="1.29"></div>
+      <div class="row"><label for="s7079">70 to 79</label><input type="number" id="s7079" min="0.3" max="1.8" step="0.005" value="1.195"></div>
+      <div class="row"><label for="s80">80 and over</label><input type="number" id="s80" min="0.3" max="1.8" step="0.005" value="0.955"></div>
+      <div class="row"><label for="speedY">Under 65</label><input type="number" id="speedY" min="0.3" max="1.8" step="any" value="1.3333"></div>
+    </div>
+    <div class="row"><label for="time">Time budget</label><output id="timeOut"></output></div>
+    <input type="range" id="time" min="1" max="15" step="0.5" value="10">
+    <div id="distWarn"></div>
+    <label for="housing" style="margin-top:8px">Housing type</label>
+    <select id="housing"><option value="both">HDB and private</option><option value="0">HDB only</option><option value="1">Private only</option></select>
+    <label for="area" style="margin-top:8px">Area</label>
+    <select id="area"><option value="-1">Whole island</option></select>
+  </fieldset>
+
+  <fieldset>
+    <legend>What counts, and how it is scored</legend>
+    <div id="needs"></div>
+    <label for="rule">Score rule</label>
+    <select id="rule">
+      <option value="cap">Capped count (each need: amenities within reach, up to its cap)</option>
+      <option value="yes">Yes or no (at least one within reach)</option>
+      <option value="decay">Nearer counts more (linear decay to the walk limit)</option>
+    </select>
+    <div class="row" style="margin-top:8px"><label for="allN">"Reaches a need" means at least</label><input type="number" id="allN" min="1" max="10" step="1" value="1"></div>
+    <button id="reset" type="button" style="margin-top:8px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer">Reset to the published model</button>
+  </fieldset>
+</aside>
+
+<style>
+#out{display:grid;grid-template-rows:auto minmax(420px,1fr) auto}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:12px 16px;border-right:1px solid var(--line)}
+.kpi:first-child{background:var(--mint);color:#0d0f10}
+.kpi b{display:block;font-family:"Space Grotesk",sans-serif;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.mapwrap{position:relative;background:light-dark(#dce9f1,#14202a)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.legend{position:absolute;left:12px;bottom:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px -1px 10px}
+.legend i:first-of-type{margin-left:0}
+.zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px}
+.zoom button{width:44px;height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:20px;cursor:pointer}
+#pop{position:absolute;max-width:280px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.18);pointer-events:none}
+</style>
+<section id="out">
+  <div class="kpis">
+    <div class="kpi"><b id="kAll">–</b><span id="kAllL">of residents counted reach every need switched on</span></div>
+    <div class="kpi"><b id="kHdb">–</b><span>mean score, HDB homes (0–100)</span></div>
+    <div class="kpi"><b id="kPri">–</b><span>mean score, private homes</span></div>
+    <div class="kpi"><b id="kGap">–</b><span id="kGapL">gap, private minus HDB</span></div>
+  </div>
+  <div class="mapwrap" id="mapwrap">
+    <canvas id="map" aria-label="Map of buildings coloured by walking-access score"></canvas>
+    <div class="zoom"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">−</button></div>
+    <div class="legend" id="legend"></div>
+    <div id="pop" hidden></div>
+  </div>
+
+<style>
+.below{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:0;border-top:1px solid var(--line)}
+@media(max-width:900px){.below{grid-template-columns:minmax(0,1fr)}}
+.below>div{padding:14px 16px}
+.below h2{font-size:18px;margin-bottom:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{cursor:pointer;font-weight:600;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel)}
+#settings{background:var(--panel);border-radius:8px;padding:10px 12px;font-size:13.5px;margin:0 0 8px;white-space:pre-wrap}
+.btn{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;padding:6px 12px;margin:0 6px 6px 0}
+details{font-size:13.5px;color:var(--mut);margin-top:8px}
+details li{margin:3px 0}
+</style>
+  <div class="below">
+    <div>
+      <h2>By planning area</h2>
+      <div class="scroll" style="max-height:340px;overflow-y:auto"><table id="tbl"><thead><tr><th data-k="n">Planning area</th><th data-k="h">Homes</th><th data-k="s">Mean score</th><th data-k="a">Reach every need</th></tr></thead><tbody></tbody></table></div>
+      <p class="hint">Click a row to show that area only. Homes = dwelling units. Shares are of the residents counted (estimated).</p>
+    </div>
+    <div>
+      <h2>Current settings</h2>
+      <p id="settings"></p>
+      <button class="btn" id="copySet" type="button">Copy settings</button><button class="btn" id="copyCsv" type="button">Copy area table (CSV)</button>
+      <span class="hint" id="copied"></span>
+      <details>
+        <summary>About this prototype and its limits</summary>
+        <ul>
+          <li>Walking distances are along the pedestrian network, including paths through HDB void decks (open ground floors), from the team's analysis. This prototype reuses the v3 web data, which stores walks up to 800 m; the full v4 will store walks up to 2,400 m.</li>
+          <li>Residents by age are estimated per building from SingStat General Household Survey 2025 subzone figures, adjusted by housing type; shares are weighted by dwelling units, not counted people.</li>
+          <li>Speeds by age: Bohannon and Andrews (2011). Standard: 4.8 km/h (1.333 m/s).</li>
+          <li>Only public amenities are counted. Slope, shelter and crossing waits are not modelled.</li><li>There is no wheelchair preset: published wheelchair speeds range from 0.69 to 1.1 m/s, and the main barrier is steps, not speed. Routes still include stairs, footbridges and underpasses; step-free routing is planned for a later version.</li><li>Walking frame: 0.57 m/s (Boyce, Shields and Silcock, 1999); US guidance gives 0.6 m/s for walker users (Dewar, 2002). With young children: 1.19 m/s from one field study of 40 adults in New Zealand (Finnis and Walton), so treat it as indicative.</li>
+          <li>Published model (Reset): 10 minutes at 1.333 m/s, all five needs, equal weights, caps 9, 7, 23, 5, 30, capped-count rule. It gives HDB 44.6 and private 32.9.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+{
+// ---------- constants ----------
+const NEEDS = [ // the five daily needs, with default caps (95th percentile of 10-minute counts)
+  {k:"food", n:"Food", cap:9}, {k:"groc", n:"Groceries", cap:7}, {k:"health", n:"Healthcare", cap:23},
+  {k:"park", n:"Parks and recreation", cap:5}, {k:"pt", n:"Public transport", cap:30}];
+const BANDS = ["u60","6064","6569","7079","80p"]; // age bands stored per home (shares sum to 1)
+const WHO = {all:[0,1,2,3,4], u60:[0], "65p":[2,3,4], "6569":[2], "7079":[3], "80p":[4]}; // bands per choice
+const STD = 4/3; // standard walking speed, m/s (4.8 km/h: exactly 800 m in 10 minutes)
+const COLS = ["#440154","#3b528b","#21918c","#5ec962","#fde725"]; // score classes 0-20 ... 80-100
+const PRESETS = [
+  {id:"std", n:"Standard", note:"4.8 km/h planning standard, all residents.", s:{who:"all", own:false, speed:STD, time:10}},
+  {id:"65", n:"Aged 65 and over", note:"Each age group at its own speed (Bohannon and Andrews, 2011).", s:{who:"65p", own:true, speed:STD, time:10}},
+  {id:"80", n:"Aged 80 and over", note:"0.955 m/s, 573 m in 10 minutes (Bohannon and Andrews, 2011).", s:{who:"80p", own:false, speed:0.955, time:10}},
+  {id:"frame", n:"Walking frame", note:"0.57 m/s, 342 m in 10 minutes (Boyce, Shields and Silcock, 1999, Fire Technology; figure to be checked against the paper).", s:{who:"all", own:false, speed:0.57, time:10}},
+  {id:"fam", n:"With young children", note:"1.19 m/s, 713 m in 10 minutes: adults walking with young children, one small field study in New Zealand (Finnis and Walton).", s:{who:"all", own:false, speed:1.19, time:10}},
+  {id:"cus", n:"Custom", note:"Your own settings."}];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// ---------- state ----------
+let D = null; // loaded data
+const st = {preset:"std", who:"all", own:false, speed:STD, time:10, sp:{6569:1.29, 7079:1.195, 80:0.955, y:STD},
+  housing:"both", area:-1, on:[1,1,1,1,1], w:[1,1,1,1,1], caps:NEEDS.map(x=>x.cap), types:null, rule:"cap", allN:1};
+let res = null, sortK = "s", sortD = -1;
+
+// ---------- loading ----------
+function b64(s, T){ const b = atob(s), u = new Uint8Array(b.length); for (let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return new T(u.buffer); }
+async function load(){
+  $("kAll").textContent = "…";
+  const [h, r, a, ar] = await Promise.all(["homes.json","reach.json","amen.json","areas.json"].map(f => fetch(f).then(x => x.json())));
+  D = {lon:h.lon, lat:h.lat, du:h.du, g:h.g, pa:h.pa, pas:h.pas, addr:h.addr, sh:b64(h.sh, Uint16Array),
+    off:b64(r.off, Uint32Array), am:b64(r.am, Uint16Array), d:b64(r.d, Uint16Array), maxM:r.max_m,
+    subs:a.subs, sub:b64(a.sub, Uint8Array), areas:ar, n:h.du.length};
+  D.adom = new Uint8Array(D.sub.length); for (let j=0;j<D.sub.length;j++) D.adom[j] = D.subs[D.sub[j]][0]; // need of each amenity
+  st.types = D.subs.map(() => 1);
+  D.pas.forEach((p,i) => $("area").insertAdjacentHTML("beforeend", `<option value="${i}">${esc(p)}</option>`));
+  buildNeeds(); project(); fit(); sync(); run();
+}
+
+// ---------- controls ----------
+function buildPresets(){
+  $("presets").innerHTML = PRESETS.map(p => `<button type="button" data-p="${p.id}" ${p.dis?"disabled":""} title="${esc(p.dis||p.note)}" aria-pressed="${st.preset===p.id}">${esc(p.n)}</button>`).join("");
+  const p = PRESETS.find(x => x.id===st.preset); $("presetNote").textContent = p ? p.note : "";
+}
+function buildNeeds(){
+  $("needs").innerHTML = NEEDS.map((nd,k) => `<div class="need">
+    <div class="top"><label><input type="checkbox" id="on${k}" ${st.on[k]?"checked":""}> <b>${nd.n}</b></label>
+    <span>weight <input type="number" id="w${k}" min="0" max="10" step="1" value="${st.w[k]}" style="width:56px"></span></div>
+    <div class="row"><span class="hint">Cap (amenities that count as "plenty")</span><input type="number" id="c${k}" min="1" max="60" step="1" value="${st.caps[k]}"></div>
+    <div class="types">${D.subs.map((s,i) => s[0]===k ? `<label><input type="checkbox" id="t${i}" ${st.types[i]?"checked":""}>${esc(s[1])}</label>` : "").join("")}</div></div>`).join("");
+}
+function sync(){ // state -> controls
+  $("who").value = st.who; $("own").checked = st.own; $("speed").value = st.speed; $("time").value = st.time;
+  $("s6569").value = st.sp[6569]; $("s7079").value = st.sp[7079]; $("s80").value = st.sp[80]; $("speedY").value = st.sp.y;
+  $("housing").value = st.housing; $("area").value = st.area; $("rule").value = st.rule; $("allN").value = st.allN;
+  NEEDS.forEach((_,k) => { $("on"+k).checked = !!st.on[k]; $("w"+k).value = st.w[k]; $("c"+k).value = st.caps[k]; });
+  D.subs.forEach((_,i) => $("t"+i).checked = !!st.types[i]);
+  $("speedBox").hidden = st.own; $("ownBox").hidden = !st.own; buildPresets(); labels();
+}
+function labels(){
+  $("speedOut").textContent = `${st.speed.toFixed(2)} m/s · ${(st.speed*3.6).toFixed(1)} km/h`;
+  $("timeOut").textContent = `${st.time} min`;
+}
+function read(){ // controls -> state
+  st.who = $("who").value; st.own = $("own").checked; st.speed = +$("speed").value; st.time = +$("time").value;
+  st.sp = {6569:+$("s6569").value||1.29, 7079:+$("s7079").value||1.195, 80:+$("s80").value||0.955, y:+$("speedY").value||STD};
+  st.housing = $("housing").value; st.area = +$("area").value; st.rule = $("rule").value; st.allN = Math.max(1, +$("allN").value||1);
+  NEEDS.forEach((_,k) => { st.on[k] = $("on"+k).checked?1:0; st.w[k] = Math.max(0, +$("w"+k).value||0); st.caps[k] = Math.max(1, +$("c"+k).value||1); });
+  D.subs.forEach((_,i) => st.types[i] = $("t"+i).checked?1:0);
+}
+function applyPreset(id){
+  const p = PRESETS.find(x => x.id===id); if (!p || p.dis) return;
+  st.preset = id; if (p.s) Object.assign(st, JSON.parse(JSON.stringify(p.s)));
+  sync(); run();
+}
+
+// ---------- the model ----------
+function bandSpeeds(){ // speed (m/s) for each of the five age bands
+  if (!st.own) return BANDS.map(() => st.speed);
+  return [st.sp.y, st.sp.y, st.sp[6569], st.sp[7079], st.sp[80]];
+}
+function run(){
+  if (!D) return;
+  const t0 = performance.now(), sec = st.time*60;
+  const bandM = bandSpeeds().map(v => Math.round(v*sec)); // walk limit per band, whole metres (distances are stored in whole metres)
+  const used = WHO[st.who];
+  const lim = [...new Set(used.map(b => Math.min(bandM[b], D.maxM)))].sort((a,b) => a-b); // distinct limits
+  const over = used.some(b => bandM[b] > D.maxM);
+  $("distWarn").innerHTML = over ? `<p class="warn">Walks longer than ${D.maxM} m are cut to ${D.maxM} m in this prototype (v3 data). The full v4 stores walks up to 2,400 m.</p>` : "";
+  const L = lim.length, on = st.on, caps = st.caps, rule = st.rule, allN = st.allN;
+  const wsum = NEEDS.reduce((s,_,k) => s + (on[k]?st.w[k]:0), 0) || 1;
+  const cnt = new Float32Array(L*5);
+  const score = new Float32Array(D.n), all = new Float32Array(D.n), wt = new Float32Array(D.n);
+  const limIdx = used.map(b => lim.indexOf(Math.min(bandM[b], D.maxM)));
+  for (let i=0;i<D.n;i++){
+    cnt.fill(0);
+    for (let p=D.off[i], e=D.off[i+1]; p<e; p++){
+      const d = D.d[p]; if (d > lim[L-1]) break;
+      const j = D.am[p]; if (!st.types[D.sub[j]]) continue;
+      const k = D.adom[j];
+      for (let l=L-1; l>=0 && d<=lim[l]; l--) cnt[l*5+k] += rule==="decay" ? Math.max(0, 1 - d/lim[l]) : 1;
+    }
+    let sW = 0, sS = 0, sA = 0;
+    for (let u=0; u<used.length; u++){
+      const b = used[u], share = D.sh[i*5+b]/10000; if (share<=0) continue;
+      const l = limIdx[u]; let s = 0, a = 1;
+      for (let k=0;k<5;k++){ if (!on[k]) continue; const c = cnt[l*5+k];
+        s += st.w[k] * (rule==="yes" ? (c>0?1:0) : Math.min(c, caps[k])/caps[k]);
+        if (c < allN - 1e-9) a = 0; }
+      sW += share; sS += share * s/wsum*100; sA += share * a;
+    }
+    wt[i] = sW * D.du[i]; score[i] = sW>0 ? sS/sW : 0; all[i] = sW>0 ? sA/sW : 0;
+  }
+  res = {score, all, wt, ms: performance.now()-t0}; summarise(); draw(); table(); settingsText();
+}
+function keep(i){ return (st.housing==="both" || D.g[i]===+st.housing) && (st.area<0 || D.pa[i]===st.area); }
+function summarise(){
+  const S=[0,0], W=[0,0], A=[0,0]; let aW=0, aA=0;
+  for (let i=0;i<D.n;i++){ if (!keep(i)) continue; const w=res.wt[i], g=D.g[i];
+    S[g]+=res.score[i]*w; W[g]+=w; A[g]+=res.all[i]*w; aW+=w; aA+=res.all[i]*w; }
+  const m = g => W[g]>0 ? S[g]/W[g] : NaN;
+  $("kAll").textContent = aW>0 ? (100*aA/aW).toFixed(1)+"%" : "–";
+  $("kHdb").textContent = isNaN(m(0)) ? "–" : m(0).toFixed(1);
+  $("kPri").textContent = isNaN(m(1)) ? "–" : m(1).toFixed(1);
+  $("kGap").textContent = (isNaN(m(0))||isNaN(m(1))) ? "–" : (m(1)-m(0)>0?"+":"")+(m(1)-m(0)).toFixed(1);
+  $("kGapL").textContent = "gap, private minus HDB";
+}
+
+// ---------- map ----------
+const cv = $("map"), cx = cv.getContext("2d"); let X, Y, view = {s:1, x:0, y:0}, base = 1;
+const K = Math.cos(1.35*Math.PI/180);
+function project(){ X = new Float32Array(D.n); Y = new Float32Array(D.n);
+  for (let i=0;i<D.n;i++){ X[i] = D.lon[i]*K; Y[i] = -D.lat[i]; }
+  D.paths = D.areas.map(a => { const polys = a.t==="Polygon" ? [a.c] : a.c; return polys.map(pl => pl.map(r => r.map(([lo,la]) => [lo*K, -la]))); }); }
+function fit(){ const r = cv.getBoundingClientRect(); const x0=103.6*K, x1=104.05*K, y0=-1.475, y1=-1.235;
+  base = Math.min(r.width/(x1-x0), r.height/(y1-y0))*0.96; view = {s:base, x:r.width/2-(x0+x1)/2*base, y:r.height/2-(y0+y1)/2*base}; }
+function draw(){
+  if (!res) return; const r = cv.getBoundingClientRect(), dpr = devicePixelRatio||1;
+  if (cv.width !== Math.round(r.width*dpr)) { cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,r.width,r.height);
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.dataset.theme!=="light" || document.documentElement.dataset.theme==="dark";
+  cx.fillStyle = dark ? "#1d2226" : "#f8f5ef"; cx.strokeStyle = dark ? "#3a4248" : "#d4cdc1"; cx.lineWidth = 0.8;
+  D.paths.forEach((polys,a) => { cx.beginPath(); polys.forEach(pl => pl.forEach(ring => ring.forEach(([x,y],q) => { const px=x*view.s+view.x, py=y*view.s+view.y; q?cx.lineTo(px,py):cx.moveTo(px,py); }))); cx.fill("evenodd"); cx.stroke(); });
+  const rad = Math.max(1.4, Math.min(6, 1.6*view.s/base));
+  for (let c=0;c<5;c++){ cx.fillStyle = COLS[c]; cx.beginPath();
+    for (let i=0;i<D.n;i++){ if (!keep(i) || res.wt[i]<=0) continue; const s = res.score[i]; if (Math.min(4, Math.floor(s/20))!==c) continue;
+      const px = X[i]*view.s+view.x, py = Y[i]*view.s+view.y; if (px<-5||py<-5||px>r.width+5||py>r.height+5) continue;
+      cx.moveTo(px+rad,py); cx.arc(px,py,rad,0,6.283); }
+    cx.fill(); }
+  $("legend").innerHTML = "Score " + COLS.map((c,k) => `<i style="background:${c}"></i>${k*20}–${k*20+20}`).join("");
+}
+let drag = null;
+cv.addEventListener("pointerdown", e => { drag = {x:e.clientX, y:e.clientY, vx:view.x, vy:view.y, moved:false}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => { if (!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>3) drag.moved=true;
+  view.x = drag.vx+dx; view.y = drag.vy+dy; $("pop").hidden = true; draw(); });
+cv.addEventListener("pointerup", e => { if (drag && !drag.moved) pick(e); drag = null; });
+cv.addEventListener("wheel", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(e.deltaY<0?1.25:0.8, e.clientX-r.left, e.clientY-r.top); }, {passive:false});
+function zoom(f, px, py){ const r = cv.getBoundingClientRect(); px ??= r.width/2; py ??= r.height/2;
+  const ns = Math.max(base*0.8, Math.min(base*40, view.s*f)); f = ns/view.s; view.x = px-(px-view.x)*f; view.y = py-(py-view.y)*f; view.s = ns; $("pop").hidden = true; draw(); }
+$("zin").onclick = () => zoom(1.5); $("zout").onclick = () => zoom(1/1.5);
+function pick(e){ const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top; let best=-1, bd=144;
+  for (let i=0;i<D.n;i++){ if (!keep(i)) continue; const dx=X[i]*view.s+view.x-mx, dy=Y[i]*view.s+view.y-my, q=dx*dx+dy*dy; if (q<bd){bd=q; best=i;} }
+  const p = $("pop"); if (best<0){ p.hidden = true; return; }
+  const sec = st.time*60, sp = bandSpeeds(), used = WHO[st.who];
+  const lim = Math.min(D.maxM, Math.max(...used.map(b => sp[b]*sec)));
+  const c = [0,0,0,0,0]; for (let q=D.off[best]; q<D.off[best+1]; q++){ if (D.d[q]>lim) break; const j=D.am[q]; if (st.types[D.sub[j]]) c[D.adom[j]]++; }
+  p.innerHTML = `<b>${esc(D.addr[best])}</b><br>${D.g[best]?"Private":"HDB"} · ${esc(D.pas[D.pa[best]])} · ${D.du[best]} homes<br>Score ${res.score[best].toFixed(1)} · reaches every need: ${(100*res.all[best]).toFixed(0)}% of those counted<br>Within ${Math.round(lim)} m: ${NEEDS.map((n,k)=>`${esc(n.n)} ${c[k]}`).join(", ")}`;
+  p.hidden = false; p.style.left = Math.min(mx+12, r.width-290)+"px"; p.style.top = Math.min(my+12, r.height-120)+"px"; }
+new ResizeObserver(() => { if (D){ draw(); } }).observe(cv);
+
+// ---------- area table ----------
+function areaRows(){ const n = D.pas.length, H=new Float64Array(n), S=new Float64Array(n), A=new Float64Array(n), W=new Float64Array(n);
+  for (let i=0;i<D.n;i++){ if (st.housing!=="both" && D.g[i]!==+st.housing) continue; const a=D.pa[i], w=res.wt[i]; H[a]+=D.du[i]; S[a]+=res.score[i]*w; A[a]+=res.all[i]*w; W[a]+=w; }
+  return D.pas.map((p,a) => ({i:a, n:p, h:H[a], s:W[a]>0?S[a]/W[a]:NaN, a:W[a]>0?100*A[a]/W[a]:NaN})).filter(r => r.h>0); }
+function table(){ const rows = areaRows().sort((x,y) => (sortK==="n" ? x.n.localeCompare(y.n) : (x[sortK]||0)-(y[sortK]||0))*sortD);
+  document.querySelector("#tbl tbody").innerHTML = rows.map(r => `<tr data-a="${r.i}"${r.i===st.area?' style="background:var(--mint);color:#0d0f10"':""}><td>${esc(r.n)}</td><td>${Math.round(r.h).toLocaleString()}</td><td>${isNaN(r.s)?"–":r.s.toFixed(1)}</td><td>${isNaN(r.a)?"–":r.a.toFixed(1)+"%"}</td></tr>`).join(""); }
+document.querySelector("#tbl thead").onclick = e => { const k = e.target.dataset.k; if (!k) return; sortD = k===sortK ? -sortD : (k==="n"?1:-1); sortK = k; table(); };
+document.querySelector("#tbl tbody").onclick = e => { const tr = e.target.closest("tr"); if (!tr) return; const a = +tr.dataset.a; st.area = st.area===a ? -1 : a; $("area").value = st.area; summarise(); draw(); table(); settingsText(); };
+
+// ---------- settings text and copy ----------
+function settingsText(){
+  const who = $("who").selectedOptions[0].textContent, sp = st.own ? `each age group at its own speed (65–69 ${st.sp[6569]}, 70–79 ${st.sp[7079]}, 80+ ${st.sp[80]}, under 65 ${st.sp.y} m/s)` : `${st.speed.toFixed(3)} m/s`;
+  const needs = NEEDS.map((n,k) => st.on[k] ? `${n.n} (weight ${st.w[k]}, cap ${st.caps[k]})` : null).filter(Boolean).join("; ");
+  const off = D.subs.map((s,i) => st.types[i] ? null : s[1]).filter(Boolean);
+  $("settings").textContent = `Preset: ${PRESETS.find(p=>p.id===st.preset).n}\nResidents counted: ${who}\nSpeed: ${sp}\nTime: ${st.time} min\nHousing: ${$("housing").selectedOptions[0].textContent}; area: ${$("area").selectedOptions[0].textContent}\nNeeds: ${needs||"none"}\nAmenity types left out: ${off.length?off.join(", "):"none"}\nScore rule: ${$("rule").selectedOptions[0].textContent.split(" (")[0]}; reaching a need = at least ${st.allN}`;
+}
+async function copy(text){ try { await navigator.clipboard.writeText(text); $("copied").textContent = "Copied."; } catch { $("copied").textContent = "Copy was blocked; select the text and copy it instead."; } setTimeout(() => $("copied").textContent = "", 2500); }
+$("copySet").onclick = () => copy($("settings").textContent);
+$("copyCsv").onclick = () => copy("Planning area,Homes,Mean score,Reach every need (%)\n" + areaRows().map(r => `"${r.n}",${Math.round(r.h)},${isNaN(r.s)?"":r.s.toFixed(2)},${isNaN(r.a)?"":r.a.toFixed(2)}`).join("\n"));
+
+// ---------- events ----------
+$("presets").onclick = e => { const b = e.target.closest("button"); if (b) applyPreset(b.dataset.p); };
+let tm = 0;
+$("ctl").addEventListener("input", e => { if (e.target.closest("#presets")) return; read(); if (!["housing","area"].includes(e.target.id)) st.preset = "cus";
+  if (e.target.id==="own"){ $("speedBox").hidden = st.own; $("ownBox").hidden = !st.own; }
+  buildPresets(); labels(); clearTimeout(tm); tm = setTimeout(run, 30); });
+$("reset").onclick = () => { Object.assign(st, {on:[1,1,1,1,1], w:[1,1,1,1,1], caps:NEEDS.map(x=>x.cap), rule:"cap", allN:1, housing:"both", area:-1}); st.types = D.subs.map(() => 1); applyPreset("std"); };
+
+buildPresets(); labels();
+load().catch(err => { $("kAll").textContent = "!"; $("kAllL").textContent = "Data did not load: " + err.message; });
+}
+</script>
+</body>
+</html>
