@@ -1,0 +1,92 @@
+{
+ "format": "walking-access-pack",
+ "version": 1,
+ "name": "Singapore 2026: HDB and private apartments",
+ "origin": [
+  103.82,
+  1.35
+ ],
+ "counts": {
+  "nodes": 707812,
+  "edges": 833491,
+  "homes": 21243,
+  "amenities": 20345,
+  "units": 9454
+ },
+ "needs": [
+  {
+   "name": "Food",
+   "cap": 9
+  },
+  {
+   "name": "Groceries",
+   "cap": 7
+  },
+  {
+   "name": "Healthcare",
+   "cap": 23
+  },
+  {
+   "name": "Parks and recreation",
+   "cap": 5
+  },
+  {
+   "name": "Public transport",
+   "cap": 30
+  }
+ ],
+ "groups": [
+  "HDB",
+  "Private"
+ ],
+ "areas": [
+  "Ang Mo Kio",
+  "Bedok",
+  "Bishan",
+  "Bukit Batok",
+  "Bukit Merah",
+  "Bukit Panjang",
+  "Bukit Timah",
+  "Changi",
+  "Choa Chu Kang",
+  "Clementi",
+  "Downtown Core",
+  "Geylang",
+  "Hougang",
+  "Jurong East",
+  "Jurong West",
+  "Kallang",
+  "Mandai",
+  "Marine Parade",
+  "Museum",
+  "Newton",
+  "Novena",
+  "Orchard",
+  "Outram",
+  "Pasir Ris",
+  "Paya Lebar",
+  "Punggol",
+  "Queenstown",
+  "River Valley",
+  "Rochor",
+  "Sembawang",
+  "Sengkang",
+  "Serangoon",
+  "Singapore River",
+  "Tampines",
+  "Tanglin",
+  "Tengah",
+  "Toa Payoh",
+  "Woodlands",
+  "Yishun"
+ ],
+ "age_bands": [
+  "Under 60",
+  "60 to 64",
+  "65 to 69",
+  "70 to 79",
+  "80 and over"
+ ],
+ "snap_m": 150,
+ "sources": "Walking network v0.3 (OpenStreetMap via OSMnx; LTA DataMall crossings, footbridges and underpasses) with paths through HDB void decks; homes: HDB Property Information and URA private residential records; amenities: NEA, MOH CHAS, NParks, LTA DataMall, OpenStreetMap; ages: SingStat General Household Survey 2025 (estimated per building); areas: URA Master Plan 2019."
+}

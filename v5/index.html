@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Walking access planner (v5 prototype)</title>
+<meta name="claude:search" content="An interactive walking-access planning tool that routes a whole city's pedestrian network inside the browser. Users choose who walks, how fast and for how long, which daily needs count and how they are scored; they can add or remove amenities, close or add paths, compare against a saved baseline, and load their own network, buildings, population and amenity files. A map-based what-if planner in the style of an accessibility dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0f10);--ink:light-dark(#0d0f10,#f2f4f3);--mut:light-dark(#5b6166,#a3aab0);--line:light-dark(#e3e6e8,#2a2f33);--mint:#b8f5d0;--panel:light-dark(#f6f7f8,#15181a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+button,select,input{font:inherit;color:inherit}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;padding:14px 20px 10px;border-bottom:1px solid var(--line)}
+header h1{font-size:28px}
+header p{margin:0;color:var(--mut);font-size:14px;flex-basis:100%}
+.tag{background:var(--mint);color:#0d0f10;border-radius:4px;padding:2px 8px;font-size:13px;font-weight:600}
+#status{font-size:13.5px;color:var(--mut)}
+#bar{height:4px;background:var(--line);flex-basis:100%;border-radius:2px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#2bb673}
+</style>
+<header>
+  <h1>Walking access planner</h1>
+  <span class="tag">v5 prototype</span>
+  <span id="status">Loading the network…</span>
+  <div id="bar"><i></i></div>
+  <p>The whole walking network is routed inside your browser. Change who walks and what counts, add or remove amenities, close or add paths, or load your own data. Nothing is sent to a server.</p>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);min-height:calc(100vh - 100px)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#ctl{background:var(--panel);border-right:1px solid var(--line);padding:8px 16px 24px;overflow-y:auto;max-height:calc(100vh - 100px)}
+@media(max-width:900px){#ctl{max-height:none;border-right:0;border-bottom:1px solid var(--line)}}
+details.sec{border-top:1px solid var(--line);padding:8px 0}
+details.sec>summary{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:16px;cursor:pointer;min-height:36px;display:flex;align-items:center}
+label{display:block;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0}
+.row output{font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:#2bb673;height:28px}
+select,input[type=number],input[type=file]{width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:6px 8px;font-size:16px}
+input[type=number]{width:76px}
+input[type=file]{font-size:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.chip{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;font-size:14px;text-align:left;padding:6px 10px}
+.chip[aria-pressed=true]{background:var(--mint);color:#0d0f10;border-color:#2bb673;font-weight:600}
+.chip:disabled{opacity:.5;cursor:not-allowed}
+.btn{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;padding:6px 12px}
+.btn.main{background:#0d0f10;color:#fff;border-color:#0d0f10}
+:root[data-theme=dark] .btn.main{background:var(--mint);color:#0d0f10}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .btn.main{background:var(--mint);color:#0d0f10}}
+.need{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--bg)}
+.need .top{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.need .types{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}
+.need .types label{display:inline-flex;gap:4px;align-items:center;font-size:13px;color:var(--mut)}
+.hint{font-size:12.5px;color:var(--mut);margin:4px 0 0}
+.warn{background:#ffe7a8;color:#3a2a00;border-radius:6px;padding:6px 8px;font-size:13px;margin-top:6px}
+.ok{background:var(--mint);color:#0d0f10;border-radius:6px;padding:6px 8px;font-size:13px;margin-top:6px}
+.map-list{font-size:13px;margin:6px 0}
+.map-list .row{margin:3px 0}
+.map-list select{min-height:34px;font-size:14px;padding:3px 6px}
+:focus-visible{outline:2px solid #2bb673;outline-offset:2px}
+</style>
+<main>
+<aside id="ctl" aria-label="Settings">
+
+  <details class="sec" open>
+    <summary>Data</summary>
+    <p class="hint" id="packName"></p>
+    <div class="row"><label for="limit">Longest walk routed</label>
+      <select id="limit" style="width:120px"><option value="800">800 m</option><option value="1200" selected>1,200 m</option><option value="1600">1,600 m</option><option value="2400">2,400 m</option></select></div>
+    <p class="hint">Longer walks take longer to route (Singapore: about 3 s for 800 m, 30 s for 2,400 m on a laptop).</p>
+    <details style="margin-top:8px">
+      <summary style="cursor:pointer;font-weight:600;min-height:36px;display:flex;align-items:center">Load your own data</summary>
+      <p class="hint">GeoJSON in longitude and latitude (EPSG:4326), or CSV with longitude and latitude columns. Files stay on your computer.</p>
+      <label for="fNet" style="margin-top:6px">Walking network (GeoJSON lines)</label><input type="file" id="fNet" accept=".geojson,.json">
+      <label for="fHom" style="margin-top:6px">Buildings or homes (GeoJSON points or CSV)</label><input type="file" id="fHom" accept=".geojson,.json,.csv">
+      <label for="fAm" style="margin-top:6px">Amenities (GeoJSON points or CSV)</label><input type="file" id="fAm" accept=".geojson,.json,.csv">
+      <label for="fAr" style="margin-top:6px">Areas, optional (GeoJSON polygons, for the map)</label><input type="file" id="fAr" accept=".geojson,.json">
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer;font-weight:600;min-height:36px;display:flex;align-items:center">Or fetch a place from OpenStreetMap</summary>
+        <p class="hint">Experimental. Paths, amenities and residential buildings for a square around a place, from OpenStreetMap (© OpenStreetMap contributors, ODbL). Works on the GitHub Pages copy of this page; this preview may block outside requests. Buildings get 1 home each unless tagged with flats; there are no ages.</p>
+        <label for="osmPlace">Place</label><input id="osmPlace" type="text" placeholder="for example Kapitolyo, Pasig City" style="width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:6px 8px;font-size:16px">
+        <div class="row"><label for="osmSize">Square</label><select id="osmSize" style="width:140px"><option value="1000">2 × 2 km</option><option value="1500" selected>3 × 3 km</option><option value="2000">4 × 4 km</option></select></div>
+        <button class="btn" id="osmGo" type="button" style="width:100%">Fetch from OpenStreetMap</button>
+      </details>
+      <div id="mapping"></div>
+      <button class="btn main" id="useOwn" type="button" style="width:100%;margin-top:8px" disabled>Route my data</button>
+      <button class="btn" id="trySample" type="button" style="width:100%;margin-top:6px">Try with sample files (Toa Payoh)</button>
+      <button class="btn" id="backSg" type="button" style="width:100%;margin-top:6px" hidden>Back to the Singapore data</button>
+      <div id="ownMsg"></div>
+    </details>
+  </details>
+
+  <details class="sec" open>
+    <summary>Start from a preset</summary>
+    <div class="grid2" id="presets"></div>
+    <p class="hint" id="presetNote"></p>
+  </details>
+
+  <details class="sec" open>
+    <summary>Who walks, and how far</summary>
+    <label for="who">Residents counted</label>
+    <select id="who"></select>
+    <div class="row"><label for="own"><input type="checkbox" id="own"> Each age group walks at its own speed</label></div>
+    <div id="speedBox">
+      <div class="row"><label for="speed">Walking speed</label><output id="speedOut"></output></div>
+      <input type="range" id="speed" min="0.4" max="1.6" step="any" value="1.3333">
+    </div>
+    <div id="ownBox" hidden>
+      <p class="hint">Speeds by age, metres per second.</p>
+      <div class="row"><label for="s0">Under 65</label><input type="number" id="s0" min="0.3" max="1.8" step="0.005" value="1.3333"></div>
+      <div class="row"><label for="s2">65 to 69</label><input type="number" id="s2" min="0.3" max="1.8" step="0.005" value="1.29"></div>
+      <div class="row"><label for="s3">70 to 79</label><input type="number" id="s3" min="0.3" max="1.8" step="0.005" value="1.195"></div>
+      <div class="row"><label for="s4">80 and over</label><input type="number" id="s4" min="0.3" max="1.8" step="0.005" value="0.955"></div>
+    </div>
+    <div class="row"><label for="time">Time budget</label><output id="timeOut"></output></div>
+    <input type="range" id="time" min="1" max="30" step="0.5" value="10">
+    <div id="distWarn"></div>
+    <label for="housing" style="margin-top:8px">Housing type</label><select id="housing"></select>
+    <label for="area" style="margin-top:8px">Area</label><select id="area"></select>
+  </details>
+
+  <details class="sec">
+    <summary>What counts, and how it is scored</summary>
+    <div id="needs"></div>
+    <label for="rule">Score rule</label>
+    <select id="rule"><option value="cap">Capped count</option><option value="yes">Yes or no (at least one)</option><option value="decay">Nearer counts more (linear decay)</option></select>
+    <div class="row" style="margin-top:8px"><label for="allN">"Reaches a need" means at least</label><input type="number" id="allN" min="1" max="10" step="1" value="1"></div>
+    <button class="btn" id="capsFromData" type="button" style="width:100%;margin-top:6px">Set caps from this data (95th percentile, 800 m)</button>
+    <button class="btn" id="reset" type="button" style="width:100%;margin-top:6px">Reset to the published model</button>
+  </details>
+
+  <details class="sec" open>
+    <summary>What if…</summary>
+    <div class="grid2" id="tools">
+      <button class="chip" data-t="look" aria-pressed="true" type="button">Inspect</button>
+      <button class="chip" data-t="add" type="button">Add amenity</button>
+      <button class="chip" data-t="remove" type="button">Remove amenity</button>
+      <button class="chip" data-t="close" type="button">Close a path</button>
+      <button class="chip" data-t="path" type="button">Add a path</button>
+      <button class="chip" id="showAm" type="button" aria-pressed="false">Show amenities</button>
+    </div>
+    <div id="addBox" hidden><label for="addType" style="margin-top:8px">Amenity to add</label><select id="addType"></select></div>
+    <p class="hint" id="toolHint">Click a building to see what it reaches.</p>
+    <div id="edits"></div>
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn" id="baseline" type="button">Save as baseline</button>
+      <button class="btn" id="undoAll" type="button">Undo all changes</button>
+    </div>
+    <div class="row"><label for="showDiff"><input type="checkbox" id="showDiff" disabled> Map shows change from baseline</label></div>
+  </details>
+</aside>
+
+<style>
+#out{display:grid;grid-template-rows:auto minmax(440px,1fr) auto}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:12px 16px;border-right:1px solid var(--line)}
+.kpi:first-child{background:var(--mint);color:#0d0f10}
+.kpi b{display:block;font-family:"Space Grotesk",sans-serif;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.kpi em{font-style:normal;font-size:13px;font-weight:600}
+.mapwrap{position:relative;background:light-dark(#dce9f1,#14202a)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.legend{position:absolute;left:12px;bottom:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;max-width:calc(100% - 24px)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px -1px 8px}
+.zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px}
+.zoom button{width:44px;height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:20px;cursor:pointer}
+#pop{position:absolute;max-width:300px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.18);pointer-events:none}
+</style>
+<section id="out">
+  <div class="kpis">
+    <div class="kpi"><b id="kAll">–</b><span>of residents counted reach every need switched on</span> <em id="dAll"></em></div>
+    <div class="kpi"><b id="kG0">–</b><span id="lG0">mean score (0–100)</span> <em id="dG0"></em></div>
+    <div class="kpi"><b id="kG1">–</b><span id="lG1">mean score</span> <em id="dG1"></em></div>
+    <div class="kpi"><b id="kGap">–</b><span id="lGap">gap</span> <em id="dGap"></em></div>
+  </div>
+  <div class="mapwrap">
+    <canvas id="map" aria-label="Map of buildings coloured by walking-access score"></canvas>
+    <div class="zoom"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">−</button></div>
+    <div class="legend" id="legend"></div>
+    <div id="pop" hidden></div>
+  </div>
+
+<style>
+.below{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);border-top:1px solid var(--line)}
+@media(max-width:900px){.below{grid-template-columns:minmax(0,1fr)}}
+.below>div{padding:14px 16px}
+.below h2{font-size:18px;margin-bottom:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{cursor:pointer;font-weight:600;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel)}
+#settings{background:var(--panel);border-radius:8px;padding:10px 12px;font-size:13.5px;margin:0 0 8px;white-space:pre-wrap}
+details.about{font-size:13.5px;color:var(--mut);margin-top:8px}
+details.about li{margin:3px 0}
+</style>
+  <div class="below">
+    <div>
+      <h2>By area</h2>
+      <div class="scroll" style="max-height:340px;overflow-y:auto"><table id="tbl"><thead><tr><th data-k="n">Area</th><th data-k="h">Homes</th><th data-k="s">Mean score</th><th data-k="a">Reach every need</th><th data-k="c">Change</th></tr></thead><tbody></tbody></table></div>
+      <p class="hint">Click a row to show that area only. Homes = dwelling units. "Change" compares the mean score with the saved baseline.</p>
+    </div>
+    <div>
+      <h2>Current settings</h2>
+      <p id="settings"></p>
+      <button class="btn" id="copySet" type="button">Copy settings</button> <button class="btn" id="copyCsv" type="button">Copy area table (CSV)</button>
+      <span class="hint" id="copied"></span>
+      <details class="about">
+        <summary>About this prototype and its limits</summary>
+        <ul>
+          <li>Routing follows Notebook 03 of "No Home Left Behind": shortest paths along the walking network, amenities more than 150 m from any path left out, walking distance = link to the network + path + link from the network. In Node.js the engine gives the same 10-minute counts as the notebook for 106,206 of 106,215 home-need pairs.</li>
+          <li>Singapore data: walking network v0.3 (OpenStreetMap, LTA DataMall crossings, footbridges and underpasses) with paths through HDB void decks; homes from HDB and URA records; amenities from NEA, MOH CHAS, NParks, LTA DataMall and OpenStreetMap; ages estimated per building from SingStat General Household Survey 2025; areas from URA Master Plan 2019.</li>
+          <li>Speeds: standard 4.8 km/h; by age, Bohannon and Andrews (2011); walking frame 0.57 m/s, Boyce, Shields and Silcock (1999); with young children 1.19 m/s, Finnis and Walton (one New Zealand field study of 40 adults).</li>
+          <li>Added paths are straight links between the nearest network points. Closed paths and added paths need a new routing run; added and removed amenities update at once.</li>
+          <li>No wheelchair preset: routes still use stairs, footbridges and underpasses. Slope, shelter and crossing waits are not modelled. Only public amenities are counted.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+{
+// ---------------- constants ----------------
+const STD = 4 / 3;                                                        // standard speed, m/s (800 m in 10 min)
+const BANDS = ["Under 60", "60 to 64", "65 to 69", "70 to 79", "80 and over"]; // fixed age bands of a pack
+const WHO = [["all","All residents",[0,1,2,3,4]],["u65","Under 65",[0,1]],["65p","Aged 65 and over",[2,3,4]],["6569","Aged 65 to 69",[2]],["7079","Aged 70 to 79",[3]],["80p","Aged 80 and over",[4]]];
+const COLS = ["#440154","#3b528b","#21918c","#5ec962","#fde725"];       // score classes 0-20 ... 80-100
+const DIV = ["#b2182b","#ef8a62","#e7e7e7","#67a9cf","#2166ac"];         // change: big loss ... big gain
+const NEEDCOL = ["#e07b39","#2b8a3e","#c2255c","#5c940d","#1971c2"];
+const PRESETS = [
+  {id:"std", n:"Standard", note:"4.8 km/h planning standard, all residents.", s:{who:"all", own:false, speed:STD, time:10}},
+  {id:"65", n:"Aged 65 and over", note:"Each age group at its own speed (Bohannon and Andrews, 2011).", s:{who:"65p", own:true, speed:STD, time:10}, age:true},
+  {id:"80", n:"Aged 80 and over", note:"0.955 m/s, 573 m in 10 minutes (Bohannon and Andrews, 2011).", s:{who:"80p", own:false, speed:0.955, time:10}, age:true},
+  {id:"frame", n:"Walking frame", note:"0.57 m/s, 342 m in 10 minutes (Boyce, Shields and Silcock, 1999).", s:{who:"all", own:false, speed:0.57, time:10}},
+  {id:"kids", n:"With young children", note:"1.19 m/s, 713 m in 10 minutes; one small New Zealand field study (Finnis and Walton).", s:{who:"all", own:false, speed:1.19, time:10}},
+  {id:"cus", n:"Custom", note:"Your own settings."}];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Math.round(n).toLocaleString("en-SG");
+
+// ---------------- state ----------------
+let P = null, NET = null, HOM = null, AM = null, AREAS = [], R = null, sgCache = null;
+const st = {preset:"std", who:"all", own:false, speed:STD, time:10, sp:[STD, STD, 1.29, 1.195, 0.955], housing:"all", area:-1,
+  on:[], w:[], caps:[], types:[], rule:"cap", allN:1, limit:1200, tool:"look", showAm:false, diff:false};
+const ed = {added:[], removed:new Set(), closed:new Set(), paths:[], pathStart:null};   // what-if edits
+let extra = new Map();      // home -> [[unit, dist], ...] from amenities added since the last full run
+let res = null, base = null, sortK = "s", sortD = -1;
+
+// ---------------- worker ----------------
+const W = new Worker("worker.js");
+let busy = false, oneId = 0;
+const pendingOne = new Map();
+W.onmessage = e => {
+  const m = e.data;
+  if (m.type === "progress") { status(`${m.stage}… ${m.total > 1 ? Math.round(100 * m.done / m.total) + "%" : ""}`, m.done / Math.max(1, m.total)); }
+  if (m.type === "net-ready") routeAll();
+  if (m.type === "routed") {
+    busy = false; R = m; extra = new Map();
+    status(`Routed ${fmt(AM.nUnits)} amenities to ${fmt(HOM.x.length)} homes over ${fmt(m.keptNodes)} network points in ${(m.ms / 1000).toFixed(1)} s, walks up to ${fmt(m.limit)} m. ${m.dropped ? fmt(m.dropped) + " amenity points more than " + P.snap_m + " m from any path left out." : ""}`, 1);
+    run();
+  }
+  if (m.type === "one") { const cb = pendingOne.get(m.id); pendingOne.delete(m.id); if (cb) cb(m); }
+};
+function status(t, f) { $("status").textContent = t; $("bar").firstElementChild.style.width = (100 * (f ?? 0)) + "%"; }
+function sendNet() { W.postMessage({cmd:"net", net:{x:NET.x.slice(), y:NET.y.slice(), eu:NET.eu.slice(), ev:NET.ev.slice(), ew:NET.ew.slice()}}); }
+function routeAll() {
+  if (!NET) return; busy = true; status("Routing…", 0);
+  const am = amArrays();
+  W.postMessage({cmd:"route", homes:{x:HOM.x, y:HOM.y}, am, closed:[...ed.closed], added:ed.paths, limit:st.limit, snap:P.snap_m});
+}
+function amArrays() { return {x:Float32Array.from(AM.x), y:Float32Array.from(AM.y), unit:Uint32Array.from(AM.unit), nUnits:AM.nUnits}; }
+
+// ---------------- loading the Singapore pack ----------------
+async function fetchBin(f, T) { const r = await fetch(f); if (!r.ok) throw new Error(f + " " + r.status); return new T(await r.arrayBuffer()); }
+async function loadSingapore() {
+  status("Loading the Singapore network (about 16 MB)…", 0.05);
+  const [pack, xy, uv, w, homes, am, areas] = await Promise.all([fetch("pack.json").then(r => r.json()), fetchBin("nodes.bin", Float32Array),
+    fetchBin("edges_uv.bin", Uint32Array), fetchBin("edges_w.bin", Float32Array), fetch("homes.json").then(r => r.json()),
+    fetch("amenities.json").then(r => r.json()), fetch("areas.json").then(r => r.json())]);
+  const n = xy.length / 2, m = w.length, net = {x:new Float32Array(n), y:new Float32Array(n), eu:new Uint32Array(m), ev:new Uint32Array(m), ew:w};
+  for (let i = 0; i < n; i++) { net.x[i] = xy[2*i]; net.y[i] = xy[2*i+1]; }
+  for (let k = 0; k < m; k++) { net.eu[k] = uv[2*k]; net.ev[k] = uv[2*k+1]; }
+  const b = atob(homes.age), u8 = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
+  const hom = {x:Float32Array.from(homes.x), y:Float32Array.from(homes.y), units:homes.units, group:homes.group, area:homes.area, label:homes.label, age:new Uint16Array(u8.buffer)};
+  sgCache = {pack, net, hom, am, areas};
+  usePack(sgCache);
+}
+function usePack(d) {
+  P = d.pack; NET = d.net; HOM = d.hom; AREAS = d.areas;
+  AM = {x:[...d.am.x], y:[...d.am.y], type:[...d.am.type], unit:[...d.am.unit], types:d.am.types, nUnits:Math.max(-1, ...d.am.unit) + 1, added:0};
+  AM.unitType = []; AM.unit.forEach((u, j) => { if (AM.unitType[u] === undefined) AM.unitType[u] = AM.type[j]; });
+  st.on = P.needs.map(() => 1); st.w = P.needs.map(() => 1); st.caps = P.needs.map(x => x.cap); st.types = AM.types.map(() => 1);
+  st.area = -1; st.housing = "all"; if (!HOM.age) { st.who = "all"; st.own = false; if (["65", "80"].includes(st.preset)) st.preset = "std"; }
+  Object.assign(ed, {added:[], removed:new Set(), closed:new Set(), paths:[], pathStart:null}); base = null; R = null; res = null;
+  $("packName").textContent = `${P.name}: ${fmt(HOM.x.length)} buildings, ${fmt(HOM.units.reduce((a, v) => a + v, 0))} homes, ${fmt(AM.x.length)} amenity points, ${fmt(NET.ew.length)} path segments.`;
+  $("backSg").hidden = P === sgCache?.pack;
+  st.tool = "look"; document.querySelectorAll("#tools [data-t]").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === "look")); $("addBox").hidden = true; $("toolHint").textContent = "Click a building to see what it reaches."; $("showDiff").checked = false; $("showDiff").disabled = true; st.diff = false;
+  buildSelects(); buildNeeds(); project(); fit(); sync(); sendNet();
+}
+
+// ---------------- controls ----------------
+function buildSelects() {
+  $("who").innerHTML = WHO.filter(w => w[0] === "all" || HOM.age).map(w => `<option value="${w[0]}">${w[1]}</option>`).join("");
+  $("housing").innerHTML = `<option value="all">All housing types</option>` + P.groups.map((g, i) => `<option value="${i}">${esc(g)} only</option>`).join("");
+  $("area").innerHTML = `<option value="-1">Everywhere</option>` + P.areas.map((a, i) => `<option value="${i}">${esc(a)}</option>`).join("");
+  $("addType").innerHTML = AM.types.map((t, i) => `<option value="${i}">${esc(P.needs[t[0]].name)}: ${esc(t[1])}</option>`).join("");
+  const sm = AM.types.findIndex(t => /supermarket/i.test(t[1])); if (sm >= 0) $("addType").value = sm;
+  $("lG0").textContent = `mean score, ${P.groups[0] || "all"} (0–100)`; $("lG1").textContent = P.groups[1] ? `mean score, ${P.groups[1]}` : "mean score, second group";
+  $("lGap").textContent = P.groups[1] ? `gap, ${P.groups[1]} minus ${P.groups[0]}` : "gap (needs two housing types)";
+  if (!P.groups[1]) $("lG1").textContent = "mean score, second housing type (none in this data)";
+}
+function buildPresets() {
+  $("presets").innerHTML = PRESETS.map(p => `<button type="button" class="chip" data-p="${p.id}" ${p.age && !HOM?.age ? "disabled" : ""} aria-pressed="${st.preset === p.id}">${esc(p.n)}</button>`).join("");
+  const p = PRESETS.find(x => x.id === st.preset); $("presetNote").textContent = p ? p.note : "";
+}
+function buildNeeds() {
+  $("needs").innerHTML = P.needs.map((nd, k) => `<div class="need">
+    <div class="top"><label><input type="checkbox" id="on${k}" ${st.on[k] ? "checked" : ""}> <b>${esc(nd.name)}</b></label>
+    <span>weight <input type="number" id="w${k}" min="0" max="10" step="1" value="${st.w[k]}" style="width:56px"></span></div>
+    <div class="row"><span class="hint">Cap (amenities that count as "plenty")</span><input type="number" id="c${k}" min="1" max="99" step="1" value="${st.caps[k]}"></div>
+    <div class="types">${AM.types.map((t, i) => t[0] === k ? `<label><input type="checkbox" id="t${i}" ${st.types[i] ? "checked" : ""}>${esc(t[1])}</label>` : "").join("")}</div></div>`).join("");
+}
+function sync() {
+  $("who").value = st.who; $("own").checked = st.own; $("speed").value = st.speed; $("time").value = st.time; $("limit").value = st.limit;
+  [0, 2, 3, 4].forEach(b => $("s" + b).value = st.sp[b]);
+  $("housing").value = st.housing; $("area").value = st.area; $("rule").value = st.rule; $("allN").value = st.allN;
+  P.needs.forEach((_, k) => { $("on" + k).checked = !!st.on[k]; $("w" + k).value = st.w[k]; $("c" + k).value = st.caps[k]; });
+  AM.types.forEach((_, i) => { const e = $("t" + i); if (e) e.checked = !!st.types[i]; });
+  $("speedBox").hidden = st.own; $("ownBox").hidden = !st.own; buildPresets(); labels();
+}
+function labels() { $("speedOut").textContent = `${st.speed.toFixed(2)} m/s · ${(st.speed * 3.6).toFixed(1)} km/h`; $("timeOut").textContent = `${st.time} min`; }
+function read() {
+  st.who = $("who").value; st.own = $("own").checked; st.speed = +$("speed").value; st.time = +$("time").value;
+  const s0 = +$("s0").value || STD; st.sp = [s0, s0, +$("s2").value || 1.29, +$("s3").value || 1.195, +$("s4").value || 0.955];
+  st.housing = $("housing").value; st.area = +$("area").value; st.rule = $("rule").value; st.allN = Math.max(1, +$("allN").value || 1);
+  P.needs.forEach((_, k) => { st.on[k] = $("on" + k).checked ? 1 : 0; st.w[k] = Math.max(0, +$("w" + k).value || 0); st.caps[k] = Math.max(1, +$("c" + k).value || 1); });
+  AM.types.forEach((_, i) => { const e = $("t" + i); if (e) st.types[i] = e.checked ? 1 : 0; });
+}
+function applyPreset(id) { const p = PRESETS.find(x => x.id === id); if (!p) return; st.preset = id; if (p.s) Object.assign(st, p.s); sync(); run(); }
+
+// ---------------- the model ----------------
+const whoBands = () => (WHO.find(w => w[0] === st.who) || WHO[0])[2];
+function bandM() { const sec = st.time * 60; return [0, 1, 2, 3, 4].map(b => Math.round((st.own ? st.sp[b] : st.speed) * sec)); }
+function share(i, b) { return HOM.age ? HOM.age[i * 5 + b] / 10000 : (b === 0 ? 1 : 0); }
+function pairsOf(i, fn) {        // calls fn(unit, dist) for every pair of home i, base pairs then added amenities
+  for (let p = R.off[i], e = R.off[i + 1]; p < e; p++) fn(R.unit[p], R.dist[p]);
+  const x = extra.get(i); if (x) for (const [u, d] of x) fn(u, d);
+}
+function run() {
+  if (!R) return;
+  const t0 = performance.now(), bm = bandM(), used = HOM.age ? whoBands() : [0];
+  const limOf = b => Math.min(bm[b], R.limit), lim = [...new Set(used.map(limOf))].sort((a, b) => a - b), L = lim.length, nN = P.needs.length;
+  const over = used.some(b => bm[b] > R.limit);
+  $("distWarn").innerHTML = over ? `<p class="warn">Some walks are longer than the ${fmt(R.limit)} m routed. Choose a longer walk under Data.</p>` : "";
+  const on = st.on, caps = st.caps, rule = st.rule, allN = st.allN, wsum = P.needs.reduce((s, _, k) => s + (on[k] ? st.w[k] : 0), 0) || 1;
+  const cnt = new Float32Array(L * nN), n = HOM.x.length, score = new Float32Array(n), all = new Float32Array(n), wt = new Float32Array(n);
+  const li = used.map(b => lim.indexOf(limOf(b))), uType = AM.unitType, types = st.types, need = AM.types.map(t => t[0]), rem = ed.removed;
+  for (let i = 0; i < n; i++) {
+    cnt.fill(0);
+    pairsOf(i, (u, d) => {
+      if (d > lim[L - 1] || rem.has(u)) return; const t = uType[u]; if (!types[t]) return; const k = need[t];
+      for (let l = L - 1; l >= 0 && d <= lim[l]; l--) cnt[l * nN + k] += rule === "decay" ? Math.max(0, 1 - d / lim[l]) : 1;
+    });
+    let sW = 0, sS = 0, sA = 0;
+    for (let q = 0; q < used.length; q++) {
+      const sh = share(i, used[q]); if (sh <= 0) continue; const l = li[q]; let s = 0, a = 1;
+      for (let k = 0; k < nN; k++) { if (!on[k]) continue; const c = cnt[l * nN + k];
+        s += st.w[k] * (rule === "yes" ? (c > 0 ? 1 : 0) : Math.min(c, caps[k]) / caps[k]); if (c < allN - 1e-9) a = 0; }
+      sW += sh; sS += sh * s / wsum * 100; sA += sh * a;
+    }
+    wt[i] = sW * HOM.units[i]; score[i] = sW > 0 ? sS / sW : 0; all[i] = sW > 0 ? sA / sW : 0;
+  }
+  res = {score, all, wt, ms: performance.now() - t0}; summarise(); draw(); table(); settingsText(); editsText();
+}
+const keep = i => (st.housing === "all" || HOM.group[i] === +st.housing) && (st.area < 0 || HOM.area[i] === st.area);
+function totals(r) {
+  const S = [0, 0], Wt = [0, 0]; let aW = 0, aA = 0;
+  for (let i = 0; i < HOM.x.length; i++) { if (!keep(i)) continue; const w = r.wt[i], g = Math.min(1, HOM.group[i]); S[g] += r.score[i] * w; Wt[g] += w; aW += w; aA += r.all[i] * w; }
+  const m = g => Wt[g] > 0 ? S[g] / Wt[g] : NaN;
+  return {all: aW > 0 ? 100 * aA / aW : NaN, g0: m(0), g1: m(1), gap: m(1) - m(0)};
+}
+function summarise() {
+  const t = totals(res), b = base ? totals(base) : null, f = (v, d = 1) => isNaN(v) ? "–" : v.toFixed(d);
+  const dl = (v, bv) => b && !isNaN(v) && !isNaN(bv) && Math.abs(v - bv) >= 0.05 ? `${v - bv > 0 ? "+" : ""}${(v - bv).toFixed(1)} vs baseline` : "";
+  $("kAll").textContent = isNaN(t.all) ? "–" : f(t.all) + "%"; $("kG0").textContent = f(t.g0); $("kG1").textContent = f(t.g1);
+  $("kGap").textContent = isNaN(t.gap) ? "–" : (t.gap > 0 ? "+" : "") + f(t.gap);
+  $("dAll").textContent = b ? dl(t.all, b.all) : ""; $("dG0").textContent = b ? dl(t.g0, b.g0) : ""; $("dG1").textContent = b ? dl(t.g1, b.g1) : ""; $("dGap").textContent = b ? dl(t.gap, b.gap) : "";
+}
+
+// ---------------- map ----------------
+const cv = $("map"), cx = cv.getContext("2d"); let view = {s:1, x:0, y:0}, base0 = 1, HX, HY;
+function project() { HX = HOM.x; HY = HOM.y; }
+function fit() {
+  const r = cv.getBoundingClientRect(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < HX.length; i++) { if (HX[i] < x0) x0 = HX[i]; if (HX[i] > x1) x1 = HX[i]; if (HY[i] < y0) y0 = HY[i]; if (HY[i] > y1) y1 = HY[i]; }
+  const pad = 0.06 * Math.max(x1 - x0, y1 - y0, 500); x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  base0 = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)); view = {s:base0, x:r.width / 2 - (x0 + x1) / 2 * base0, y:r.height / 2 + (y0 + y1) / 2 * base0};
+}
+const sx = x => x * view.s + view.x, sy = y => -y * view.s + view.y, wx = px => (px - view.x) / view.s, wy = py => -(py - view.y) / view.s;
+function isDark() { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches); }
+function draw() {
+  if (!HOM) return; const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, r.width, r.height); const dark = isDark();
+  // Areas
+  cx.fillStyle = dark ? "#1d2226" : "#f8f5ef"; cx.strokeStyle = dark ? "#3a4248" : "#d4cdc1"; cx.lineWidth = 0.8;
+  for (const a of AREAS) { cx.beginPath(); const polys = a.type === "Polygon" ? [a.geom] : a.geom; for (const pl of polys) for (const ring of pl) ring.forEach(([x, y], q) => q ? cx.lineTo(sx(x), sy(y)) : cx.moveTo(sx(x), sy(y))); cx.fill("evenodd"); cx.stroke(); }
+  // Network, when zoomed in (or always for small networks)
+  const showNet = view.s / base0 > 6 || NET.ew.length < 60000 || ["close", "path"].includes(st.tool);
+  if (showNet) {
+    const xa = wx(0), xb = wx(r.width), ya = wy(r.height), yb = wy(0);
+    cx.strokeStyle = dark ? "rgba(200,210,220,.35)" : "rgba(60,70,80,.28)"; cx.lineWidth = 0.8; cx.beginPath();
+    for (let k = 0; k < NET.eu.length; k++) { const a = NET.eu[k], b = NET.ev[k], ax = NET.x[a], ay = NET.y[a]; if ((ax < xa && NET.x[b] < xa) || (ax > xb && NET.x[b] > xb) || (ay < ya && NET.y[b] < ya) || (ay > yb && NET.y[b] > yb)) continue; cx.moveTo(sx(ax), sy(ay)); cx.lineTo(sx(NET.x[b]), sy(NET.y[b])); }
+    cx.stroke();
+  }
+  // Closed and added paths
+  cx.lineWidth = 4; cx.strokeStyle = "#d6336c"; cx.beginPath(); for (const k of ed.closed) { const a = NET.eu[k], b = NET.ev[k]; cx.moveTo(sx(NET.x[a]), sy(NET.y[a])); cx.lineTo(sx(NET.x[b]), sy(NET.y[b])); } cx.stroke();
+  cx.strokeStyle = "#2bb673"; cx.beginPath(); for (const p of ed.paths) { cx.moveTo(sx(p[0]), sy(p[1])); cx.lineTo(sx(p[2]), sy(p[3])); } cx.stroke();
+  if (ed.pathStart) { cx.fillStyle = "#2bb673"; cx.beginPath(); cx.arc(sx(ed.pathStart[0]), sy(ed.pathStart[1]), 6, 0, 6.283); cx.fill(); }
+  // Homes
+  if (res) {
+    const rad = Math.max(1.4, Math.min(7, 1.6 * Math.sqrt(view.s / base0) * (HX.length < 3000 ? 2 : 1))), diff = st.diff && base;
+    const pal = diff ? DIV : COLS;
+    const cls = i => { if (diff) { const d = res.score[i] - base.score[i]; return d <= -5 ? 0 : d < -0.05 ? 1 : d <= 0.05 ? 2 : d < 5 ? 3 : 4; } return Math.min(4, Math.floor(res.score[i] / 20)); };
+    for (let c = 0; c < 5; c++) { cx.fillStyle = pal[c]; cx.beginPath();
+      for (let i = 0; i < HX.length; i++) { if (!keep(i) || res.wt[i] <= 0 || cls(i) !== c) continue; const px = sx(HX[i]), py = sy(HY[i]); if (px < -8 || py < -8 || px > r.width + 8 || py > r.height + 8) continue; cx.moveTo(px + rad, py); cx.arc(px, py, rad, 0, 6.283); }
+      cx.fill(); }
+    $("legend").innerHTML = diff ? "Change in score " + ["−5 or more", "−5 to 0", "no change", "0 to +5", "+5 or more"].map((t, k) => `<i style="background:${DIV[k]}"></i>${t}`).join("")
+      : "Score " + COLS.map((c, k) => `<i style="background:${c}"></i>${k * 20}–${k * 20 + 20}`).join("");
+  }
+  // Amenities
+  if (st.showAm || ["remove"].includes(st.tool)) {
+    const sz = Math.max(2.5, Math.min(6, 2 * Math.sqrt(view.s / base0)));
+    for (let j = 0; j < AM.x.length; j++) { const u = AM.unit[j]; const px = sx(AM.x[j]), py = sy(AM.y[j]); if (px < -8 || py < -8 || px > r.width + 8 || py > r.height + 8) continue;
+      cx.fillStyle = ed.removed.has(u) ? "#999" : NEEDCOL[AM.types[AM.type[j]][0] % 5]; cx.fillRect(px - sz / 2, py - sz / 2, sz, sz); }
+  }
+  // Added amenities
+  for (const a of ed.added) { const px = sx(a.x), py = sy(a.y); cx.fillStyle = "#fff"; cx.strokeStyle = "#0d0f10"; cx.lineWidth = 2; cx.beginPath(); cx.arc(px, py, 9, 0, 6.283); cx.fill(); cx.stroke();
+    cx.fillStyle = NEEDCOL[AM.types[a.type][0] % 5]; cx.beginPath(); cx.arc(px, py, 5, 0, 6.283); cx.fill(); }
+}
+let drag = null;
+cv.addEventListener("pointerdown", e => { drag = {x:e.clientX, y:e.clientY, vx:view.x, vy:view.y, moved:false}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return; view.x = drag.vx + dx; view.y = drag.vy + dy; $("pop").hidden = true; draw(); });
+cv.addEventListener("pointerup", e => { if (drag && !drag.moved) click(e); drag = null; });
+cv.addEventListener("wheel", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, {passive:false});
+function zoom(f, px, py) { const r = cv.getBoundingClientRect(); px ??= r.width / 2; py ??= r.height / 2; const ns = Math.max(base0 * 0.7, Math.min(base0 * 400, view.s * f)); f = ns / view.s; view.x = px - (px - view.x) * f; view.y = py - (py - view.y) * f; view.s = ns; $("pop").hidden = true; draw(); }
+$("zin").onclick = () => zoom(1.6); $("zout").onclick = () => zoom(1 / 1.6);
+new ResizeObserver(() => draw()).observe(cv);
+
+// ---------------- clicks: inspect and what-if tools ----------------
+function click(e) {
+  if (!R || busy) return; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, X = wx(mx), Y = wy(my);
+  if (st.tool === "look") return inspect(mx, my, r);
+  if (st.tool === "add") return addAmenity(X, Y, +$("addType").value);
+  if (st.tool === "remove") return removeAmenity(mx, my);
+  if (st.tool === "close") return closePath(mx, my);
+  if (st.tool === "path") { if (!ed.pathStart) { ed.pathStart = [X, Y]; $("toolHint").textContent = "Now click where the path ends."; draw(); return; }
+    ed.paths.push([ed.pathStart[0], ed.pathStart[1], X, Y]); ed.pathStart = null; $("toolHint").textContent = "Path added. Routing again…"; routeAll(); draw(); }
+}
+function inspect(mx, my, r) {
+  let best = -1, bd = 196; for (let i = 0; i < HX.length; i++) { if (!keep(i)) continue; const dx = sx(HX[i]) - mx, dy = sy(HY[i]) - my, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
+  const p = $("pop"); if (best < 0) { p.hidden = true; return; }
+  const bm = bandM(), used = HOM.age ? whoBands() : [0], lim = Math.min(R.limit, Math.max(...used.map(b => bm[b]))), c = P.needs.map(() => 0);
+  pairsOf(best, (u, d) => { if (d > lim || ed.removed.has(u)) return; const t = AM.unitType[u]; if (st.types[t]) c[AM.types[t][0]]++; });
+  const ch = base ? ` (${res.score[best] - base.score[best] >= 0 ? "+" : ""}${(res.score[best] - base.score[best]).toFixed(1)})` : "";
+  p.innerHTML = `<b>${esc(HOM.label[best])}</b><br>${esc(P.groups[HOM.group[best]] ?? "")} · ${esc(P.areas[HOM.area[best]] ?? "")} · ${fmt(HOM.units[best])} homes<br>Score ${res.score[best].toFixed(1)}${ch} · reaches every need: ${(100 * res.all[best]).toFixed(0)}% of those counted<br>Within ${fmt(lim)} m: ${P.needs.map((n, k) => `${esc(n.name)} ${c[k]}`).join(", ")}`;
+  p.hidden = false; p.style.left = Math.min(mx + 12, r.width - 310) + "px"; p.style.top = Math.min(my + 12, r.height - 130) + "px";
+}
+function addAmenity(X, Y, type) {
+  const u = AM.nUnits++; AM.x.push(X); AM.y.push(Y); AM.type.push(type); AM.unit.push(u); AM.unitType[u] = type;
+  const a = {x:X, y:Y, type, unit:u, reached:0}; ed.added.push(a); const id = ++oneId;
+  pendingOne.set(id, m => {
+    if (m.snap > P.snap_m) { a.reached = -1; $("toolHint").textContent = `That spot is ${fmt(m.snap)} m from the nearest path, more than ${P.snap_m} m, so it reaches no one. Undo it or try closer to a path.`; }
+    else { for (let k = 0; k < m.homes.length; k++) { const h = m.homes[k]; if (!extra.has(h)) extra.set(h, []); extra.get(h).push([u, m.dist[k]]); } a.reached = m.homes.length;
+      $("toolHint").textContent = `Added. It is within ${fmt(R.limit)} m of ${fmt(m.homes.length)} buildings.`; }
+    run();
+  });
+  W.postMessage({cmd:"one", id, x:X, y:Y, limit:R.limit, snap:P.snap_m}); draw();
+}
+function removeAmenity(mx, my) {
+  let best = -1, bd = 196; for (let j = 0; j < AM.x.length; j++) { const dx = sx(AM.x[j]) - mx, dy = sy(AM.y[j]) - my, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = j; } }
+  if (best < 0) { $("toolHint").textContent = "No amenity there. Zoom in and click a coloured square."; return; }
+  const u = AM.unit[best]; if (ed.removed.has(u)) ed.removed.delete(u); else ed.removed.add(u);
+  const t = AM.types[AM.type[best]]; $("toolHint").textContent = `${ed.removed.has(u) ? "Removed" : "Restored"}: ${P.needs[t[0]].name}, ${t[1]}. Click it again to restore.`; run();
+}
+function closePath(mx, my) {
+  let best = -1, bd = 100; const X0 = wx(mx - 12), X1 = wx(mx + 12), Y0 = wy(my + 12), Y1 = wy(my - 12);
+  for (let k = 0; k < NET.eu.length; k++) { const a = NET.eu[k], b = NET.ev[k]; if (Math.max(NET.x[a], NET.x[b]) < X0 || Math.min(NET.x[a], NET.x[b]) > X1 || Math.max(NET.y[a], NET.y[b]) < Y0 || Math.min(NET.y[a], NET.y[b]) > Y1) continue;
+    const ax = sx(NET.x[a]), ay = sy(NET.y[a]), bx = sx(NET.x[b]), by = sy(NET.y[b]), dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / L2)), qx = ax + t * dx - mx, qy = ay + t * dy - my, q = qx * qx + qy * qy; if (q < bd) { bd = q; best = k; } }
+  if (best < 0) { $("toolHint").textContent = "No path there. Zoom in until the paths show, then click one."; return; }
+  if (ed.closed.has(best)) ed.closed.delete(best); else ed.closed.add(best);
+  $("toolHint").textContent = `${ed.closed.has(best) ? "Closed" : "Reopened"} a ${fmt(NET.ew[best])} m path segment. Routing again…`; routeAll(); draw();
+}
+function editsText() {
+  const parts = []; if (ed.added.length) parts.push(`${ed.added.length} amenit${ed.added.length > 1 ? "ies" : "y"} added`); if (ed.removed.size) parts.push(`${ed.removed.size} removed`);
+  if (ed.closed.size) parts.push(`${ed.closed.size} path segment${ed.closed.size > 1 ? "s" : ""} closed`); if (ed.paths.length) parts.push(`${ed.paths.length} path${ed.paths.length > 1 ? "s" : ""} added`);
+  $("edits").innerHTML = parts.length ? `<p class="ok">Changes: ${parts.join(", ")}.</p>` : "";
+}
+$("tools").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "showAm") { st.showAm = !st.showAm; b.setAttribute("aria-pressed", st.showAm); draw(); return; }
+  st.tool = b.dataset.t; ed.pathStart = null; document.querySelectorAll("#tools [data-t]").forEach(x => x.setAttribute("aria-pressed", x === b)); $("addBox").hidden = st.tool !== "add";
+  cv.style.cursor = st.tool === "look" ? "grab" : "crosshair";
+  $("toolHint").textContent = {look:"Click a building to see what it reaches.", add:"Choose the amenity, then click the map where it would go.", remove:"Click an amenity square to remove it (click again to restore).", close:"Zoom in until paths show, then click a path segment to close it.", path:"Click where the new path starts, then where it ends."}[st.tool]; draw(); };
+$("baseline").onclick = () => { if (!res) return; base = {score:res.score.slice(), all:res.all.slice(), wt:res.wt.slice()}; $("showDiff").disabled = false; $("baseline").textContent = "Baseline saved"; setTimeout(() => $("baseline").textContent = "Save as baseline", 1500); summarise(); table(); };
+$("showDiff").onchange = e => { st.diff = e.target.checked; draw(); };
+$("undoAll").onclick = () => { const n = AM.added; const keepN = AM.x.length - ed.added.length; AM.x.length = keepN; AM.y.length = keepN; AM.type.length = keepN; AM.unit.length = keepN;
+  AM.nUnits -= ed.added.length; const rerun = ed.closed.size || ed.paths.length; Object.assign(ed, {added:[], removed:new Set(), closed:new Set(), paths:[], pathStart:null}); extra = new Map(); if (rerun) routeAll(); else run(); };
+
+// ---------------- area table, settings, copy ----------------
+function areaRows() {
+  const nA = Math.max(1, P.areas.length), H = new Float64Array(nA), S = new Float64Array(nA), A = new Float64Array(nA), Wt = new Float64Array(nA), B = new Float64Array(nA);
+  for (let i = 0; i < HOM.x.length; i++) { if (st.housing !== "all" && HOM.group[i] !== +st.housing) continue; const a = HOM.area[i] ?? 0, w = res.wt[i]; H[a] += HOM.units[i]; S[a] += res.score[i] * w; A[a] += res.all[i] * w; Wt[a] += w; if (base) B[a] += base.score[i] * base.wt[i]; }
+  return (P.areas.length ? P.areas : ["All"]).map((n, a) => ({i:a, n, h:H[a], s:Wt[a] > 0 ? S[a] / Wt[a] : NaN, a:Wt[a] > 0 ? 100 * A[a] / Wt[a] : NaN, c:base && Wt[a] > 0 ? (S[a] - B[a]) / Wt[a] : NaN})).filter(r => r.h > 0);
+}
+function table() {
+  if (!res) return; const rows = areaRows().sort((x, y) => (sortK === "n" ? x.n.localeCompare(y.n) : (x[sortK] || 0) - (y[sortK] || 0)) * sortD);
+  document.querySelector("#tbl tbody").innerHTML = rows.map(r => `<tr data-a="${r.i}"${r.i === st.area ? ' style="background:var(--mint);color:#0d0f10"' : ""}><td>${esc(r.n)}</td><td>${fmt(r.h)}</td><td>${isNaN(r.s) ? "–" : r.s.toFixed(1)}</td><td>${isNaN(r.a) ? "–" : r.a.toFixed(1) + "%"}</td><td>${isNaN(r.c) || Math.abs(r.c) < 0.05 ? "" : (r.c > 0 ? "+" : "") + r.c.toFixed(1)}</td></tr>`).join("");
+}
+document.querySelector("#tbl thead").onclick = e => { const k = e.target.dataset.k; if (!k) return; sortD = k === sortK ? -sortD : (k === "n" ? 1 : -1); sortK = k; table(); };
+document.querySelector("#tbl tbody").onclick = e => { const tr = e.target.closest("tr"); if (!tr || !P.areas.length) return; const a = +tr.dataset.a; st.area = st.area === a ? -1 : a; $("area").value = st.area; summarise(); draw(); table(); settingsText(); };
+function settingsText() {
+  const sp = st.own ? `each age group at its own speed (under 65 ${st.sp[0].toFixed(3)}, 65–69 ${st.sp[2]}, 70–79 ${st.sp[3]}, 80+ ${st.sp[4]} m/s)` : `${st.speed.toFixed(3)} m/s`;
+  const needs = P.needs.map((n, k) => st.on[k] ? `${n.name} (weight ${st.w[k]}, cap ${st.caps[k]})` : null).filter(Boolean).join("; ");
+  const off = AM.types.map((t, i) => st.types[i] ? null : t[1]).filter(Boolean);
+  $("settings").textContent = `Data: ${P.name}\nPreset: ${PRESETS.find(p => p.id === st.preset).n}\nResidents counted: ${$("who").selectedOptions[0]?.textContent}\nSpeed: ${sp}\nTime: ${st.time} min (walks routed up to ${fmt(R.limit)} m)\nHousing: ${$("housing").selectedOptions[0].textContent}; area: ${$("area").selectedOptions[0].textContent}\nNeeds: ${needs || "none"}\nAmenity types left out: ${off.length ? off.join(", ") : "none"}\nScore rule: ${$("rule").selectedOptions[0].textContent}; reaching a need = at least ${st.allN}\nWhat-if changes: ${$("edits").textContent.replace("Changes: ", "") || "none"}`;
+}
+async function copy(t) { try { await navigator.clipboard.writeText(t); $("copied").textContent = "Copied."; } catch { $("copied").textContent = "Copy was blocked; select the text and copy it instead."; } setTimeout(() => $("copied").textContent = "", 2500); }
+$("copySet").onclick = () => copy($("settings").textContent);
+$("copyCsv").onclick = () => copy("Area,Homes,Mean score,Reach every need (%),Change vs baseline\n" + areaRows().map(r => `"${r.n.replace(/"/g, '""')}",${Math.round(r.h)},${isNaN(r.s) ? "" : r.s.toFixed(2)},${isNaN(r.a) ? "" : r.a.toFixed(2)},${isNaN(r.c) ? "" : r.c.toFixed(2)}`).join("\n"));
+
+// ---------------- caps from data ----------------
+$("capsFromData").onclick = () => { if (!R) return; const nN = P.needs.length, c = P.needs.map(() => []);
+  for (let i = 0; i < HOM.x.length; i++) { const k = new Array(nN).fill(0); pairsOf(i, (u, d) => { if (d > 800 || ed.removed.has(u)) return; const t = AM.unitType[u]; if (st.types[t]) k[AM.types[t][0]]++; }); k.forEach((v, q) => c[q].push(v)); }
+  st.caps = c.map(a => { a.sort((x, y) => x - y); return Math.max(1, Math.round(a[Math.min(a.length - 1, Math.floor(0.95 * (a.length - 1)))])); });
+  P.needs.forEach((_, k) => $("c" + k).value = st.caps[k]); st.preset = "cus"; buildPresets(); run(); };
+
+// ---------------- load your own data ----------------
+const up = {net:null, hom:null, am:null, ar:null};
+function parseCSV(t) { const rows = []; let row = [], f = "", q = false; for (let i = 0; i < t.length; i++) { const c = t[i];
+  if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+  else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; } else f += c; }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); } const h = rows.shift() || []; return rows.map(r => Object.fromEntries(h.map((k, i) => [k.trim(), r[i]]))); }
+async function readTable(file) {     // -> {rows: [{props..., _lon, _lat}], cols: [...]} for points
+  const text = await file.text();
+  if (/\.csv$/i.test(file.name)) { const rows = parseCSV(text); return {rows, cols: Object.keys(rows[0] || {}), csv:true}; }
+  const gj = JSON.parse(text), rows = [];
+  for (const f of gj.features || []) { const g = f.geometry; if (!g) continue; let c = null;
+    if (g.type === "Point") c = g.coordinates; else if (g.type === "MultiPoint") c = g.coordinates[0];
+    else if (g.type === "Polygon") c = centroid(g.coordinates[0]); else if (g.type === "MultiPolygon") c = centroid(g.coordinates[0][0]);
+    if (c) rows.push({...f.properties, _lon:c[0], _lat:c[1]}); }
+  return {rows, cols: Object.keys(rows[0] || {}).filter(k => !k.startsWith("_")), csv:false};
+}
+function centroid(r) { let x = 0, y = 0; for (const p of r) { x += p[0]; y += p[1]; } return [x / r.length, y / r.length]; }
+const sel = (id, cols, pick, none) => `<select id="${id}">${none ? `<option value="">${none}</option>` : ""}${cols.map(c => `<option${c === pick ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+const guess = (cols, re) => cols.find(c => re.test(c));
+function mappingUI() {
+  let h = "";
+  if (up.hom) { const c = up.hom.cols; h += `<div class="map-list"><b>Buildings</b>
+    ${up.hom.csv ? `<div class="row"><span>Longitude</span>${sel("mHlon", c, guess(c, /^(lon|lng|long|longitude|x)$/i))}</div><div class="row"><span>Latitude</span>${sel("mHlat", c, guess(c, /^(lat|latitude|y)$/i))}</div>` : ""}
+    <div class="row"><span>Homes per building</span>${sel("mHu", c, guess(c, /units|dwelling|du|homes|households/i), "1 per building")}</div>
+    <div class="row"><span>Housing type</span>${sel("mHg", c, guess(c, /type|group|tenure|housing/i), "none")}</div>
+    <div class="row"><span>Area</span>${sel("mHa", c, guess(c, /area|district|zone|ward|barangay/i), "none")}</div>
+    <div class="row"><span>Name</span>${sel("mHn", c, guess(c, /name|address|label|block/i), "none")}</div>
+    <p class="hint">Residents by age, optional (counts or shares):</p>
+    ${BANDS.map((b, k) => `<div class="row"><span>${b}</span>${sel("mHb" + k, c, guess(c, [/under.?60|0.?59|age_?u60/i, /60.?64/i, /65.?69/i, /70.?79/i, /80/i][k]), "none")}</div>`).join("")}</div>`; }
+  if (up.am) { const c = up.am.cols; h += `<div class="map-list"><b>Amenities</b>
+    ${up.am.csv ? `<div class="row"><span>Longitude</span>${sel("mAlon", c, guess(c, /^(lon|lng|long|longitude|x)$/i))}</div><div class="row"><span>Latitude</span>${sel("mAlat", c, guess(c, /^(lat|latitude|y)$/i))}</div>` : ""}
+    <div class="row"><span>Need</span>${sel("mAn", c, guess(c, /need|domain|category|amenity|class/i))}</div>
+    <div class="row"><span>Type</span>${sel("mAt", c, guess(c, /type|sub/i), "same as need")}</div>
+    <div class="row"><span>Count together</span>${sel("mAk", c, guess(c, /count_?key|station|group/i), "each point counts once")}</div></div>`; }
+  $("mapping").innerHTML = h; $("useOwn").disabled = !(up.net && up.hom && up.am);
+}
+async function onFile(key, input) { try { const f = input.files[0]; if (!f) return; $("ownMsg").innerHTML = `<p class="hint">Reading ${esc(f.name)}…</p>`;
+    up[key] = key === "net" || key === "ar" ? {file:f} : await readTable(f); $("ownMsg").innerHTML = key === "hom" || key === "am" ? `<p class="hint">${esc(f.name)}: ${fmt(up[key].rows.length)} points.</p>` : ""; mappingUI(); }
+  catch (err) { $("ownMsg").innerHTML = `<p class="warn">Could not read that file: ${esc(err.message)}</p>`; } }
+$("fNet").onchange = e => onFile("net", e.target); $("fHom").onchange = e => onFile("hom", e.target); $("fAm").onchange = e => onFile("am", e.target); $("fAr").onchange = e => onFile("ar", e.target);
+
+async function buildOwn(netText, arText) {
+  const msgs = [], v = id => $(id)?.value || "";
+  const lonOf = (r, src) => +(src.csv ? r[v(src === up.hom ? "mHlon" : "mAlon")] : r._lon), latOf = (r, src) => +(src.csv ? r[v(src === up.hom ? "mHlat" : "mAlat")] : r._lat);
+  const H = up.hom.rows.filter(r => isFinite(lonOf(r, up.hom)) && isFinite(latOf(r, up.hom)));
+  if (!H.length) throw new Error("No building has a valid longitude and latitude.");
+  const lon0 = H.reduce((s, r) => s + lonOf(r, up.hom), 0) / H.length, lat0 = H.reduce((s, r) => s + latOf(r, up.hom), 0) / H.length;
+  if (Math.abs(lon0) > 180 || Math.abs(lat0) > 90) throw new Error("Coordinates look like metres, not degrees. Export the files in longitude and latitude (EPSG:4326).");
+  const Rm = 6371008.8, K = Math.cos(lat0 * Math.PI / 180), toX = lon => (lon - lon0) * Math.PI / 180 * Rm * K, toY = lat => (lat - lat0) * Math.PI / 180 * Rm;
+  // Network: one node per distinct vertex, one edge per consecutive pair of vertices
+  const gj = JSON.parse(netText), key = new Map(), nx = [], ny = [], eu = [], ev = [], ew = [];
+  const node = c => { const k = c[0].toFixed(7) + "," + c[1].toFixed(7); let id = key.get(k); if (id === undefined) { id = nx.length; key.set(k, id); nx.push(toX(c[0])); ny.push(toY(c[1])); } return id; };
+  for (const f of gj.features || []) { const g = f.geometry; if (!g) continue; const lines = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+    for (const ln of lines) for (let q = 1; q < ln.length; q++) { const a = node(ln[q - 1]), b = node(ln[q]); if (a === b) continue; eu.push(a); ev.push(b); ew.push(Math.hypot(nx[b] - nx[a], ny[b] - ny[a])); } }
+  if (!eu.length) throw new Error("The network file has no lines.");
+  if (Math.abs(nx[0]) > 2e5) msgs.push("The network seems far from the buildings: check both files use the same area and longitude/latitude.");
+  // Buildings
+  const gc = v("mHg"), ac = v("mHa"), uc = v("mHu"), nc = v("mHn"), groups = gc ? [...new Set(H.map(r => String(r[gc] ?? "")))].slice(0, 12) : ["All"], areas = ac ? [...new Set(H.map(r => String(r[ac] ?? "")))].sort() : [];
+  const bandCols = BANDS.map((_, k) => v("mHb" + k)), hasAge = bandCols.some(Boolean);
+  const hom = {x:Float32Array.from(H, r => toX(lonOf(r, up.hom))), y:Float32Array.from(H, r => toY(latOf(r, up.hom))), units:H.map(r => uc ? Math.max(0, +r[uc] || 0) : 1),
+    group:H.map(r => gc ? Math.max(0, groups.indexOf(String(r[gc] ?? ""))) : 0), area:H.map(r => ac ? areas.indexOf(String(r[ac] ?? "")) : 0), label:H.map((r, i) => nc ? r[nc] : "Building " + (i + 1)), age:null};
+  if (hasAge) { hom.age = new Uint16Array(H.length * 5); H.forEach((r, i) => { const v5 = bandCols.map(c => c ? Math.max(0, +r[c] || 0) : 0), s = v5.reduce((a, b) => a + b, 0); v5.forEach((x, k) => hom.age[i * 5 + k] = s > 0 ? Math.round(10000 * x / s) : (k === 0 ? 10000 : 0)); }); msgs.push("Age bands not given are counted as zero."); }
+  // Amenities: needs from the need column (the first five distinct values in order of frequency are kept)
+  const A = up.am.rows.filter(r => isFinite(lonOf(r, up.am)) && isFinite(latOf(r, up.am))), ncol = v("mAn"), tcol = v("mAt"), kcol = v("mAk");
+  const freq = new Map(); A.forEach(r => { const k = String(r[ncol] ?? ""); freq.set(k, (freq.get(k) || 0) + 1); });
+  const KNOWN = ["food", "groceries", "healthcare", "parks and recreation", "parks & recreation", "public transport"], rank = x => { const i = KNOWN.indexOf(x.toLowerCase()); return i < 0 ? 99 : i; };
+  const needs = [...freq.keys()].sort((a, b) => rank(a) - rank(b) || freq.get(b) - freq.get(a));   // known needs in the usual order, others by frequency if (needs.length > 8) msgs.push(`The need column has ${needs.length} values; only the 8 most common are used. Group them into fewer needs for a cleaner score.`);
+  const NE = needs.slice(0, 8), types = [], ti = new Map(), units = new Map(), am = {x:[], y:[], type:[], unit:[], types};
+  A.forEach(r => { const nd = NE.indexOf(String(r[ncol] ?? "")); if (nd < 0) return; const tn = tcol ? String(r[tcol] ?? "") : NE[nd], tk = nd + "|" + tn;
+    if (!ti.has(tk)) { ti.set(tk, types.length); types.push([nd, tn]); } const uk = kcol && r[kcol] ? nd + "|" + r[kcol] : "p" + am.x.length;
+    if (!units.has(uk)) units.set(uk, units.size); am.x.push(toX(lonOf(r, up.am))); am.y.push(toY(latOf(r, up.am))); am.type.push(ti.get(tk)); am.unit.push(units.get(uk)); });
+  // Areas for the map
+  let ar = []; if (arText) { const g2 = JSON.parse(arText); const conv = c => Array.isArray(c[0]) ? c.map(conv) : [toX(c[0]), toY(c[1])];
+    ar = (g2.features || []).filter(f => f.geometry && /Polygon/.test(f.geometry.type)).map(f => ({name:"", type:f.geometry.type, geom:conv(f.geometry.coordinates)})); }
+  const pack = {format:"walking-access-pack", version:1, name:"Your data: " + (up.net.file?.name || "network"), origin:[lon0, lat0], needs:NE.map(n => ({name:n || "(blank)", cap:5})),
+    groups, areas, age_bands:BANDS, snap_m:150};
+  msgs.push("Caps start at 5 for every need: use \"Set caps from this data\" once routed.");
+  return {d:{pack, net:{x:Float32Array.from(nx), y:Float32Array.from(ny), eu:Uint32Array.from(eu), ev:Uint32Array.from(ev), ew:Float32Array.from(ew)}, hom, am, areas:ar}, msgs};
+}
+$("useOwn").onclick = async () => { try { $("useOwn").disabled = true; status("Reading your network…", 0.02);
+    const {d, msgs} = await buildOwn(await up.net.file.text(), up.ar ? await up.ar.file.text() : null);
+    st.limit = Math.min(st.limit, 2400); usePack(d); $("ownMsg").innerHTML = `<p class="ok">Loaded ${fmt(d.net.ew.length)} path segments, ${fmt(d.hom.x.length)} buildings and ${fmt(d.am.x.length)} amenity points.</p>` + msgs.map(m => `<p class="hint">${esc(m)}</p>`).join(""); }
+  catch (err) { $("ownMsg").innerHTML = `<p class="warn">${esc(err.message)}</p>`; status("Could not use those files.", 0); }
+  finally { $("useOwn").disabled = !(up.net && up.hom && up.am); } };
+$("trySample").onclick = async () => { try { $("ownMsg").innerHTML = `<p class="hint">Fetching the sample files…</p>`;
+    const get = async f => { const r = await fetch(f); if (!r.ok) throw new Error("Sample file missing: " + f); return new File([await r.blob()], f); };
+    const [n, h, a] = await Promise.all(["sample_network.geojson", "sample_homes.geojson", "sample_amenities.geojson"].map(get));
+    up.net = {file:n}; up.hom = await readTable(h); up.am = await readTable(a); up.ar = null; mappingUI();
+    $("ownMsg").innerHTML = `<p class="hint">Sample loaded as if uploaded (Toa Payoh, from our Singapore data, in longitude and latitude). Check the column choices above, then press "Route my data".</p>`; }
+  catch (err) { $("ownMsg").innerHTML = `<p class="warn">${esc(err.message)}</p>`; } };
+$("backSg").onclick = () => { if (sgCache) usePack(sgCache); };
+
+// ---------------- OpenStreetMap fetch (experimental) ----------------
+const OSM_NEEDS = [
+  ["Food", t => /^(restaurant|cafe|fast_food|food_court)$/.test(t.amenity || "") ? (t.amenity === "food_court" ? "Food court" : "Restaurant or cafe") : null],
+  ["Groceries", t => /^(supermarket|convenience|greengrocer)$/.test(t.shop || "") ? ({supermarket:"Supermarket", convenience:"Convenience store", greengrocer:"Greengrocer"})[t.shop] : t.amenity === "marketplace" ? "Market" : null],
+  ["Healthcare", t => /^(clinic|doctors|hospital|pharmacy)$/.test(t.amenity || "") ? ({clinic:"Clinic", doctors:"Doctor", hospital:"Hospital", pharmacy:"Pharmacy"})[t.amenity] : t.healthcare ? "Other healthcare" : null],
+  ["Parks and recreation", t => /^(park|playground|pitch|sports_centre|fitness_station|garden)$/.test(t.leisure || "") ? ({park:"Park", garden:"Park", playground:"Playground", pitch:"Sports field", sports_centre:"Sports centre", fitness_station:"Fitness corner"})[t.leisure] : null],
+  ["Public transport", t => t.highway === "bus_stop" || (t.public_transport === "platform" && t.bus === "yes") ? "Bus stop" : /^(station|subway_entrance|tram_stop|halt)$/.test(t.railway || "") ? "Rail station or entrance" : null]];
+async function osmFetch() {
+  const q = $("osmPlace").value.trim(), half = +$("osmSize").value; if (!q) { $("ownMsg").innerHTML = `<p class="warn">Type a place first.</p>`; return; }
+  try {
+    $("ownMsg").innerHTML = `<p class="hint">Finding ${esc(q)}…</p>`;
+    const g = await (await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(q))).json();
+    if (!g.length) throw new Error("Place not found. Try a more specific name.");
+    const lat = +g[0].lat, lon = +g[0].lon, dLat = half / 111320, dLon = half / (111320 * Math.cos(lat * Math.PI / 180)), bb = `${lat - dLat},${lon - dLon},${lat + dLat},${lon + dLon}`;
+    $("ownMsg").innerHTML = `<p class="hint">Downloading paths, amenities and buildings around ${esc(g[0].display_name)}… this can take a minute.</p>`;
+    const ql = `[out:json][timeout:90];
+(way["highway"]["highway"!~"^(motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|bus_guideway)$"]["foot"!="no"]["access"!~"^(private|no)$"](${bb});)->.w; .w out geom;
+(node["amenity"~"^(restaurant|cafe|fast_food|food_court|marketplace|clinic|doctors|hospital|pharmacy)$"](${bb}); way["amenity"~"^(food_court|marketplace|clinic|hospital)$"](${bb});
+ node["shop"~"^(supermarket|convenience|greengrocer)$"](${bb}); way["shop"="supermarket"](${bb}); node["healthcare"](${bb});
+ way["leisure"~"^(park|garden|playground|pitch|sports_centre)$"](${bb}); node["leisure"~"^(playground|fitness_station)$"](${bb});
+ node["highway"="bus_stop"](${bb}); node["public_transport"="platform"]["bus"="yes"](${bb}); node["railway"~"^(station|subway_entrance|tram_stop|halt)$"](${bb});)->.a; .a out center tags;
+(way["building"~"^(residential|apartments|house|terrace|detached|semidetached_house|dormitory|bungalow)$"](${bb});)->.b; .b out center tags;`;
+    const r = await fetch("https://overpass-api.de/api/interpreter", {method:"POST", body:"data=" + encodeURIComponent(ql)});
+    if (!r.ok) throw new Error("OpenStreetMap server answered " + r.status + ". Try again in a minute or with a smaller square.");
+    const data = await r.json(), lines = [], homes = [], ams = [];
+    for (const el of data.elements || []) {
+      const t = el.tags || {}, c = el.center || (el.lat !== undefined ? {lat:el.lat, lon:el.lon} : null);
+      if (el.type === "way" && t.highway && el.geometry) { lines.push({type:"Feature", geometry:{type:"LineString", coordinates:el.geometry.map(p => [p.lon, p.lat])}, properties:{}}); continue; }
+      if (!c) continue;
+      if (t.building && el.type === "way" && !t.amenity && !t.shop && !t.leisure) { homes.push({name:t.name || t["addr:street"] && `${t["addr:housenumber"] || ""} ${t["addr:street"]}`.trim() || "Building " + el.id, units:Math.max(1, parseInt(t["building:flats"]) || 1), building:t.building, _lon:c.lon, _lat:c.lat}); continue; }
+      for (const [need, f] of OSM_NEEDS) { const ty = f(t); if (ty) { ams.push({need, type:ty, name:t.name || "", _lon:c.lon, _lat:c.lat}); break; } }
+    }
+    if (!lines.length || !homes.length || !ams.length) throw new Error(`Not enough data there: ${lines.length} paths, ${homes.length} residential buildings, ${ams.length} amenities. Try a denser place or a bigger square.`);
+    up.net = {file:new File([JSON.stringify({type:"FeatureCollection", features:lines})], "OpenStreetMap " + q + ".geojson")};
+    up.hom = {rows:homes, cols:["name", "units", "building"], csv:false}; up.am = {rows:ams, cols:["need", "type", "name"], csv:false}; up.ar = null; mappingUI();
+    $("ownMsg").innerHTML = `<p class="ok">Fetched ${fmt(lines.length)} paths, ${fmt(homes.length)} residential buildings and ${fmt(ams.length)} amenities from OpenStreetMap (© OpenStreetMap contributors, ODbL). Check the columns above, then press "Route my data".</p>`;
+  } catch (err) { $("ownMsg").innerHTML = `<p class="warn">${esc(err.message === "Failed to fetch" ? "This page could not reach OpenStreetMap. It works on the GitHub Pages copy; this preview blocks outside requests." : err.message)}</p>`; }
+}
+$("osmGo").onclick = osmFetch;
+
+// ---------------- events ----------------
+$("presets").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) applyPreset(b.dataset.p); };
+let tm = 0;
+$("ctl").addEventListener("input", e => {
+  const id = e.target.id; if (!id || /^(fNet|fHom|fAm|fAr|showDiff|limit|osmPlace|osmSize)$/.test(id) || id.startsWith("m") || e.target.closest("#presets,#tools,#mapping")) return;
+  read(); if (!["housing", "area"].includes(id)) st.preset = "cus";
+  if (id === "own") { $("speedBox").hidden = st.own; $("ownBox").hidden = !st.own; }
+  buildPresets(); labels(); clearTimeout(tm); tm = setTimeout(run, 30);
+});
+$("limit").onchange = () => { st.limit = +$("limit").value; routeAll(); };
+$("reset").onclick = () => { st.on = P.needs.map(() => 1); st.w = P.needs.map(() => 1); st.caps = P.needs.map(x => x.cap); st.types = AM.types.map(() => 1); Object.assign(st, {rule:"cap", allN:1, housing:"all", area:-1}); buildNeeds(); applyPreset("std"); };
+
+buildPresets(); labels();
+loadSingapore().catch(err => status("The Singapore data did not load: " + err.message + ". You can still load your own data.", 0));
+}
+</script>
+</body>
+</html>
