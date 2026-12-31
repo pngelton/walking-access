@@ -91,6 +91,8 @@ input[type=file]{font-size:14px}
         <p class="hint">Experimental. Paths, amenities and residential buildings for a square around a place, from OpenStreetMap (© OpenStreetMap contributors, ODbL). Works on the GitHub Pages copy of this page; this preview may block outside requests. Buildings get 1 home each unless tagged with flats; there are no ages.</p>
         <label for="osmPlace">Place</label><input id="osmPlace" type="text" placeholder="for example Kapitolyo, Pasig City" style="width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:6px 8px;font-size:16px">
         <div class="row"><label for="osmSize">Square</label><select id="osmSize" style="width:140px"><option value="1000">2 × 2 km</option><option value="1500" selected>3 × 3 km</option><option value="2000">4 × 4 km</option></select></div>
+        <label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" id="osmYes"><span>Also count buildings tagged only <code>building=yes</code> inside residential land use (many cities tag most homes this way)</span></label>
+        <label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" id="osmPriv"><span>Walk private roads too (residents can use the streets of their own gated estate)</span></label>
         <button class="btn" id="osmGo" type="button" style="width:100%">Fetch from OpenStreetMap</button>
       </details>
       <div id="mapping"></div>
@@ -239,7 +241,7 @@ const STD = 4 / 3;                                                        // sta
 const BANDS = ["Under 60", "60 to 64", "65 to 69", "70 to 79", "80 and over"]; // fixed age bands of a pack
 const WHO = [["all","All residents",[0,1,2,3,4]],["u65","Under 65",[0,1]],["65p","Aged 65 and over",[2,3,4]],["6569","Aged 65 to 69",[2]],["7079","Aged 70 to 79",[3]],["80p","Aged 80 and over",[4]]];
 const COLS = ["#440154","#3b528b","#21918c","#5ec962","#fde725"];       // score classes 0-20 ... 80-100
-const DIV = ["#b2182b","#ef8a62","#e7e7e7","#67a9cf","#2166ac"];         // change: big loss ... big gain
+const DIV = ["#b2182b","#ef8a62","#b8bdc2","#67a9cf","#2166ac"];         // change: big loss ... big gain
 const NEEDCOL = ["#e07b39","#2b8a3e","#c2255c","#5c940d","#1971c2"];
 const PRESETS = [
   {id:"std", n:"Standard", note:"4.8 km/h planning standard, all residents.", s:{who:"all", own:false, speed:STD, time:10}},
@@ -404,11 +406,12 @@ function summarise() {
 // ---------------- map ----------------
 const cv = $("map"), cx = cv.getContext("2d"); let view = {s:1, x:0, y:0}, base0 = 1, HX, HY;
 function project() { HX = HOM.x; HY = HOM.y; }
-function fit() {
+function fit(area) {           // fit the map to all homes, or to the homes of one area (keeps the zoom limits based on the whole map)
   const r = cv.getBoundingClientRect(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (let i = 0; i < HX.length; i++) { if (HX[i] < x0) x0 = HX[i]; if (HX[i] > x1) x1 = HX[i]; if (HY[i] < y0) y0 = HY[i]; if (HY[i] > y1) y1 = HY[i]; }
+  for (let i = 0; i < HX.length; i++) { if (area >= 0 && HOM.area[i] !== area) continue; if (HX[i] < x0) x0 = HX[i]; if (HX[i] > x1) x1 = HX[i]; if (HY[i] < y0) y0 = HY[i]; if (HY[i] > y1) y1 = HY[i]; }
+  if (!isFinite(x0)) return;
   const pad = 0.06 * Math.max(x1 - x0, y1 - y0, 500); x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
-  base0 = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)); view = {s:base0, x:r.width / 2 - (x0 + x1) / 2 * base0, y:r.height / 2 + (y0 + y1) / 2 * base0};
+  const s = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)); if (!(area >= 0)) base0 = s; view = {s, x:r.width / 2 - (x0 + x1) / 2 * s, y:r.height / 2 + (y0 + y1) / 2 * s};
 }
 const sx = x => x * view.s + view.x, sy = y => -y * view.s + view.y, wx = px => (px - view.x) / view.s, wy = py => -(py - view.y) / view.s;
 function isDark() { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches); }
@@ -485,8 +488,15 @@ function addAmenity(X, Y, type) {
   const a = {x:X, y:Y, type, unit:u, reached:0}; ed.added.push(a); const id = ++oneId;
   pendingOne.set(id, m => {
     if (m.snap > P.snap_m) { a.reached = -1; $("toolHint").textContent = `That spot is ${fmt(m.snap)} m from the nearest path, more than ${P.snap_m} m, so it reaches no one. Undo it or try closer to a path.`; }
-    else { for (let k = 0; k < m.homes.length; k++) { const h = m.homes[k]; if (!extra.has(h)) extra.set(h, []); extra.get(h).push([u, m.dist[k]]); } a.reached = m.homes.length;
-      $("toolHint").textContent = `Added. It is within ${fmt(R.limit)} m of ${fmt(m.homes.length)} buildings.`; }
+    else {
+      const bm = bandM(), used = HOM.age ? whoBands() : [0], walk = Math.min(R.limit, Math.max(...used.map(b => bm[b]))), nd = AM.types[type][0];  // longest walk of those counted, and this amenity's need
+      let inWalk = 0, newly = 0;
+      for (let k = 0; k < m.homes.length; k++) { const h = m.homes[k]; if (m.dist[k] > walk || !keep(h)) continue; inWalk++;   // only buildings shown, within the walk
+        let had = false; pairsOf(h, (uu, d) => { if (!had && d <= walk && !ed.removed.has(uu) && st.types[AM.unitType[uu]] && AM.types[AM.unitType[uu]][0] === nd) had = true; });  // reached this need before?
+        if (!had) newly++; }
+      for (let k = 0; k < m.homes.length; k++) { const h = m.homes[k]; if (!extra.has(h)) extra.set(h, []); extra.get(h).push([u, m.dist[k]]); } a.reached = m.homes.length;
+      const many = new Set(used.map(b => bm[b])).size > 1;
+      $("toolHint").textContent = `Added. ${fmt(inWalk)} buildings are within a ${st.time}-minute walk (${fmt(walk)} m${many ? ", the longest walk of those counted" : ""}); ${fmt(newly)} of them could not reach ${P.needs[nd].name} before. ${fmt(m.homes.length)} buildings are within the ${fmt(R.limit)} m routed.`; }
     run();
   });
   W.postMessage({cmd:"one", id, x:X, y:Y, limit:R.limit, snap:P.snap_m}); draw();
@@ -531,7 +541,7 @@ function table() {
   document.querySelector("#tbl tbody").innerHTML = rows.map(r => `<tr data-a="${r.i}"${r.i === st.area ? ' style="background:var(--mint);color:#0d0f10"' : ""}><td>${esc(r.n)}</td><td>${fmt(r.h)}</td><td>${isNaN(r.s) ? "–" : r.s.toFixed(1)}</td><td>${isNaN(r.a) ? "–" : r.a.toFixed(1) + "%"}</td><td>${isNaN(r.c) || Math.abs(r.c) < 0.05 ? "" : (r.c > 0 ? "+" : "") + r.c.toFixed(1)}</td></tr>`).join("");
 }
 document.querySelector("#tbl thead").onclick = e => { const k = e.target.dataset.k; if (!k) return; sortD = k === sortK ? -sortD : (k === "n" ? 1 : -1); sortK = k; table(); };
-document.querySelector("#tbl tbody").onclick = e => { const tr = e.target.closest("tr"); if (!tr || !P.areas.length) return; const a = +tr.dataset.a; st.area = st.area === a ? -1 : a; $("area").value = st.area; summarise(); draw(); table(); settingsText(); };
+document.querySelector("#tbl tbody").onclick = e => { const tr = e.target.closest("tr"); if (!tr || !P.areas.length) return; const a = +tr.dataset.a; st.area = st.area === a ? -1 : a; $("area").value = st.area; fit(st.area); summarise(); draw(); table(); settingsText(); };
 function settingsText() {
   const sp = st.own ? `each age group at its own speed (under 65 ${st.sp[0].toFixed(3)}, 65–69 ${st.sp[2]}, 70–79 ${st.sp[3]}, 80+ ${st.sp[4]} m/s)` : `${st.speed.toFixed(3)} m/s`;
   const needs = P.needs.map((n, k) => st.on[k] ? `${n.name} (weight ${st.w[k]}, cap ${st.caps[k]})` : null).filter(Boolean).join("; ");
@@ -565,7 +575,7 @@ async function readTable(file) {     // -> {rows: [{props..., _lon, _lat}], cols
   return {rows, cols: Object.keys(rows[0] || {}).filter(k => !k.startsWith("_")), csv:false};
 }
 function centroid(r) { let x = 0, y = 0; for (const p of r) { x += p[0]; y += p[1]; } return [x / r.length, y / r.length]; }
-const sel = (id, cols, pick, none) => `<select id="${id}">${none ? `<option value="">${none}</option>` : ""}${cols.map(c => `<option${c === pick ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+const sel = (id, cols, pick, none) => `<select id="${id}">${none ? `<option value="">${none}</option>` : ""}${cols.map(c => `<option value="${esc(c)}" translate="no"${c === pick ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;   // value kept apart from the text, so browser translation cannot change which column is used
 const guess = (cols, re) => cols.find(c => re.test(c));
 function mappingUI() {
   let h = "";
@@ -614,7 +624,8 @@ async function buildOwn(netText, arText) {
   const A = up.am.rows.filter(r => isFinite(lonOf(r, up.am)) && isFinite(latOf(r, up.am))), ncol = v("mAn"), tcol = v("mAt"), kcol = v("mAk");
   const freq = new Map(); A.forEach(r => { const k = String(r[ncol] ?? ""); freq.set(k, (freq.get(k) || 0) + 1); });
   const KNOWN = ["food", "groceries", "healthcare", "parks and recreation", "parks & recreation", "public transport"], rank = x => { const i = KNOWN.indexOf(x.toLowerCase()); return i < 0 ? 99 : i; };
-  const needs = [...freq.keys()].sort((a, b) => rank(a) - rank(b) || freq.get(b) - freq.get(a));   // known needs in the usual order, others by frequency if (needs.length > 8) msgs.push(`The need column has ${needs.length} values; only the 8 most common are used. Group them into fewer needs for a cleaner score.`);
+  const needs = [...freq.keys()].sort((a, b) => rank(a) - rank(b) || freq.get(b) - freq.get(a));   // known needs in the usual order, others by frequency
+  if (needs.length > 8) msgs.push(`The need column has ${needs.length} values; only the 8 most common are used. Group them into fewer needs for a cleaner score.`);
   const NE = needs.slice(0, 8), types = [], ti = new Map(), units = new Map(), am = {x:[], y:[], type:[], unit:[], types};
   A.forEach(r => { const nd = NE.indexOf(String(r[ncol] ?? "")); if (nd < 0) return; const tn = tcol ? String(r[tcol] ?? "") : NE[nd], tk = nd + "|" + tn;
     if (!ti.has(tk)) { ti.set(tk, types.length); types.push([nd, tn]); } const uk = kcol && r[kcol] ? nd + "|" + r[kcol] : "p" + am.x.length;
@@ -656,12 +667,14 @@ async function osmFetch() {
     const lat = +g[0].lat, lon = +g[0].lon, dLat = half / 111320, dLon = half / (111320 * Math.cos(lat * Math.PI / 180)), bb = `${lat - dLat},${lon - dLon},${lat + dLat},${lon + dLon}`;
     $("ownMsg").innerHTML = `<p class="hint">Downloading paths, amenities and buildings around ${esc(g[0].display_name)}… this can take a minute.</p>`;
     const ql = `[out:json][timeout:90];
-(way["highway"]["highway"!~"^(motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|bus_guideway)$"]["foot"!="no"]["access"!~"^(private|no)$"](${bb});)->.w; .w out geom;
+(way["highway"]["highway"!~"^(motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|bus_guideway)$"]["foot"!="no"]${$("osmPriv").checked ? '["access"!="no"]' : '["access"!~"^(private|no)$"]'}(${bb});)->.w; .w out geom;
 (node["amenity"~"^(restaurant|cafe|fast_food|food_court|marketplace|clinic|doctors|hospital|pharmacy)$"](${bb}); way["amenity"~"^(food_court|marketplace|clinic|hospital)$"](${bb});
  node["shop"~"^(supermarket|convenience|greengrocer)$"](${bb}); way["shop"="supermarket"](${bb}); node["healthcare"](${bb});
  way["leisure"~"^(park|garden|playground|pitch|sports_centre)$"](${bb}); node["leisure"~"^(playground|fitness_station)$"](${bb});
  node["highway"="bus_stop"](${bb}); node["public_transport"="platform"]["bus"="yes"](${bb}); node["railway"~"^(station|subway_entrance|tram_stop|halt)$"](${bb});)->.a; .a out center tags;
-(way["building"~"^(residential|apartments|house|terrace|detached|semidetached_house|dormitory|bungalow)$"](${bb});)->.b; .b out center tags;`;
+(way["building"~"^(residential|apartments|house|terrace|detached|semidetached_house|dormitory|bungalow)$"](${bb});)->.b; .b out center tags;${$("osmYes").checked ? `
+(way["landuse"="residential"](${bb}); rel["landuse"="residential"](${bb});)->.lu; .lu map_to_area->.lua;
+(way["building"="yes"](area.lua)(${bb});)->.by; .by out center tags;` : ""}`;   // optional: untyped buildings inside residential land use
     const r = await fetch("https://overpass-api.de/api/interpreter", {method:"POST", body:"data=" + encodeURIComponent(ql)});
     if (!r.ok) throw new Error("OpenStreetMap server answered " + r.status + ". Try again in a minute or with a smaller square.");
     const data = await r.json(), lines = [], homes = [], ams = [];
@@ -675,7 +688,8 @@ async function osmFetch() {
     if (!lines.length || !homes.length || !ams.length) throw new Error(`Not enough data there: ${lines.length} paths, ${homes.length} residential buildings, ${ams.length} amenities. Try a denser place or a bigger square.`);
     up.net = {file:new File([JSON.stringify({type:"FeatureCollection", features:lines})], "OpenStreetMap " + q + ".geojson")};
     up.hom = {rows:homes, cols:["name", "units", "building"], csv:false}; up.am = {rows:ams, cols:["need", "type", "name"], csv:false}; up.ar = null; mappingUI();
-    $("ownMsg").innerHTML = `<p class="ok">Fetched ${fmt(lines.length)} paths, ${fmt(homes.length)} residential buildings and ${fmt(ams.length)} amenities from OpenStreetMap (© OpenStreetMap contributors, ODbL). Check the columns above, then press "Route my data".</p>`;
+    const nYes = homes.filter(h => h.building === "yes").length;   // how many came from the optional rule
+    $("ownMsg").innerHTML = `<p class="ok">Fetched ${fmt(lines.length)} paths, ${fmt(homes.length)} residential buildings${nYes ? ` (${fmt(nYes)} of them tagged only building=yes, inside residential land use)` : ""} and ${fmt(ams.length)} amenities from OpenStreetMap (© OpenStreetMap contributors, ODbL). Check the columns above, then press "Route my data".</p>`;
   } catch (err) { $("ownMsg").innerHTML = `<p class="warn">${esc(err.message === "Failed to fetch" ? "This page could not reach OpenStreetMap. It works on the GitHub Pages copy; this preview blocks outside requests." : err.message)}</p>`; }
 }
 $("osmGo").onclick = osmFetch;
@@ -685,13 +699,15 @@ $("presets").onclick = e => { const b = e.target.closest("button"); if (b && !b.
 let tm = 0;
 $("ctl").addEventListener("input", e => {
   const id = e.target.id; if (!id || /^(fNet|fHom|fAm|fAr|showDiff|limit|osmPlace|osmSize)$/.test(id) || id.startsWith("m") || e.target.closest("#presets,#tools,#mapping")) return;
-  read(); if (!["housing", "area"].includes(id)) st.preset = "cus";
+  read(); if (!["housing", "area"].includes(id)) st.preset = "cus"; if (id === "area") { fit(st.area); draw(); }
   if (id === "own") { $("speedBox").hidden = st.own; $("ownBox").hidden = !st.own; }
   buildPresets(); labels(); clearTimeout(tm); tm = setTimeout(run, 30);
 });
 $("limit").onchange = () => { st.limit = +$("limit").value; routeAll(); };
 $("reset").onclick = () => { st.on = P.needs.map(() => 1); st.w = P.needs.map(() => 1); st.caps = P.needs.map(x => x.cap); st.types = AM.types.map(() => 1); Object.assign(st, {rule:"cap", allN:1, housing:"all", area:-1}); buildNeeds(); applyPreset("std"); };
 
+// Read-only snapshot for testing and screenshots (used by the team's test scripts)
+window.plannerDebug = () => ({x:HX, y:HY, score:res?.score, view:{...view}, area:HOM?.area, areas:P?.areas, units:HOM?.units});
 buildPresets(); labels();
 loadSingapore().catch(err => status("The Singapore data did not load: " + err.message + ". You can still load your own data.", 0));
 }
